@@ -30,6 +30,7 @@ func (e *Engine) ReconcileDeliveries(ctx context.Context) error {
 			continue
 		}
 		input, _ := json.Marshal(map[string]any{"artifact": artifact, "note": "Review the draft and approve local delivery. This does not send or publish content externally."})
+		dependencies := []string{task.ID}
 		if task.Kind == "development.propose" {
 			valid := len(task.Result.Artifacts) == 4
 			for _, entry := range task.Result.Artifacts {
@@ -41,9 +42,33 @@ func (e *Engine) ReconcileDeliveries(ctx context.Context) error {
 			if !valid {
 				continue
 			}
-			input, _ = json.Marshal(map[string]any{"artifact": artifact, "artifacts": task.Result.Artifacts, "note": "Review every attached patch, manifest and candidate ZIP before approving local delivery. Validation is static only; tests were not executed and the original repository was not modified. This approval does not apply, execute, send or publish the patch."})
+			artifacts := append([]agentcore.Artifact{}, task.Result.Artifacts...)
+			note := "Review every attached patch, manifest and candidate ZIP before approving local delivery. Validation is static only; tests were not executed and the original repository was not modified. This approval does not apply, execute, send or publish the patch."
+			selected, parseErr := developmentRequest(task.Input, true)
+			if parseErr == nil && e.Tools.Config.DevelopmentSources[selected.RepositoryID].TestProfile == runnerProfile {
+				testInput, _ := json.Marshal(map[string]string{"repository_id": selected.RepositoryID, "profile_id": runnerProfile})
+				testTask, _, testErr := e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "development.test", Title: "Test: " + task.Title, Input: testInput, Dependencies: []string{task.ID}, SourceKey: "test:" + task.ID + ":" + digest(e.Tools.Config.RunnerFingerprint+e.Tools.Config.developmentFingerprint()), Priority: task.Priority, ContextSource: task.ContextSource, ContextGeneration: task.ContextGeneration})
+				if testErr != nil {
+					// A completed proposal can outlive its source generation. Keep
+					// the fence and rotate this candidate without starving others.
+					if errors.Is(testErr, agentcore.ErrConflict) {
+						continue
+					}
+					return testErr
+				}
+				if testTask.Status != "succeeded" || len(testTask.Result.Artifacts) != 1 {
+					continue
+				}
+				if VerifyArtifact(e.Tools.Config.ArtifactDir, testTask.Result.Artifacts[0]) != nil {
+					continue
+				}
+				artifacts = append(artifacts, testTask.Result.Artifacts...)
+				dependencies = append(dependencies, testTask.ID)
+				note = "Review the patch, manifest, candidate ZIP and separate isolated test report. The report binds a fixed offline command to selected files; inspect its actual outcome and limits. It does not establish complete test coverage or whole-project correctness. Approval creates a local receipt only; it does not apply, execute, send or publish the patch."
+			}
+			input, _ = json.Marshal(map[string]any{"artifact": artifact, "artifacts": artifacts, "note": note})
 		}
-		_, _, err = e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "delivery.review", Title: "Review: " + task.Title, Input: input, Dependencies: []string{task.ID}, SourceKey: "delivery:" + task.ID + ":" + artifact.SHA256, Priority: task.Priority, Category: "delivery"})
+		_, _, err = e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "delivery.review", Title: "Review: " + task.Title, Input: input, Dependencies: dependencies, SourceKey: "delivery:" + task.ID + ":" + artifact.SHA256, Priority: task.Priority, Category: "delivery"})
 		if err != nil {
 			return err
 		}

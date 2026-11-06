@@ -2,7 +2,7 @@
 
 [中文](isolated-runner.md)
 
-Current stage: the dedicated VM was installed and started, its pinned Go image was imported and verified, all eight real synthetic acceptance cases and twenty local unit tests passed. See [sanitized evidence](isolated-runner-evidence.json). This is not yet integrated into the daemon task executor or a general L5 capability. Existing `development.propose` still delivers a statically checked candidate patch; generated code must not be marked tested because this bootstrap exists.
+Current stage: the dedicated VM, pinned Go image and eight real synthetic boundary cases were validated. A subsequent daemon integration completed live Codex candidate generation, VM baseline failure/candidate success, report-bound simulated human delivery and real daemon-kill recovery. See [isolated test reports](development-testing.en.md). The original proposal manifest stays statically validated/unverified; no general L5 capability or automatic repository application is claimed.
 
 ## Pinned installation
 
@@ -40,7 +40,7 @@ Installation downloads and VM image pulls need internet access; Colima system in
 
 `runner-canary.py` accepts only the dedicated runner path, never commands, source, or model input. All source is fixed synthetic repository content; the host neither compiles nor executes it. Checks cover UID/capabilities, unavailable host secrets/auth/sockets, loopback-only interfaces, failed TCP/DNS/IPv6 connections, actual cgroup settings, read-only root and tmpfs capacity, missing offline dependencies, a failing sample→handwritten repair→passing tests, and force deletion after descendant timeout or output limits. Evidence is private `evidence/canary.json`. Handwritten repair is not a completed model-generated patch loop. The recorded run also observed actual OOM killing, PID exhaustion and increased CPU throttling counters. These results apply to this pinned synthetic profile, not arbitrary repositories or continuous health.
 
-Production integration still needs explicit repository commits and file scopes, fixed test profiles, job ownership/recovery scans, bounded output/export, and separate Outbox approval before applying to the original repository. A new directory is not a sandbox; isolation claims require actual VM/container verification. Containers share the dedicated VM kernel; no resistance to unknown kernel or virtualization escapes is claimed.
+The bounded daemon integration now requires explicit repository commits and file scopes, a fixed test profile, job ownership/recovery scans and bounded output. Applying changes to the original repository remains unsupported and requires a separate future authorization mechanism. A new directory is not a sandbox; isolation claims require actual VM/container verification. Containers share the dedicated VM kernel; no resistance to unknown kernel or virtualization escapes is claimed.
 
 ## Official sources
 

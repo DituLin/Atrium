@@ -142,6 +142,9 @@ func Open(path string, opts Options) (*Store, error) {
 	if e = ensureDevelopmentDeliveries(ctx, tx); e != nil {
 		return fail(e)
 	}
+	if e = ensureRunnerJobs(ctx, tx); e != nil {
+		return fail(e)
+	}
 	if e = ensureContextMetadata(ctx, tx); e != nil {
 		return fail(e)
 	}
@@ -399,6 +402,13 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 		return nil, ErrInvalid
 	}
 	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
+		active, e := runnerActive(ctx, tx)
+		if e != nil {
+			return e
+		}
+		if active {
+			return nil
+		}
 		tasks, e := readTasks(ctx, tx, `SELECT body FROM agent_tasks WHERE json_extract(body,'$.status') IN ('queued','running','retry_wait','blocked','waiting_approval') ORDER BY id`)
 		if e != nil {
 			return e

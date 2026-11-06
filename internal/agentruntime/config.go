@@ -21,6 +21,10 @@ type Source struct {
 	PlanUnstructured bool   `json:"plan_unstructured,omitempty"`
 }
 type Config struct {
+	RunnerRoot           string                       `json:"runner_root,omitempty"`
+	RunnerPythonPath     string                       `json:"runner_python_path,omitempty"`
+	RunnerAdapterPath    string                       `json:"runner_adapter_path,omitempty"`
+	RunnerFingerprint    string                       `json:"-"`
 	DevelopmentSources   map[string]DevelopmentSource `json:"development_sources"`
 	DocumentSources      map[string]string            `json:"document_sources"`
 	ResearchIPs          map[string][]string          `json:"research_ips"`
@@ -128,6 +132,9 @@ func (c *Config) Validate() error {
 	if err := c.validateDevelopmentSources(); err != nil {
 		return err
 	}
+	if err := c.validateRunner(); err != nil {
+		return err
+	}
 	c.ArtifactDir = filepath.Join(c.DataDir, "artifacts")
 	if c.ModelEnvFile != "" && c.AdapterPath != "" {
 		fingerprint, err := c.modelFingerprint()
@@ -172,6 +179,7 @@ func (c Config) Capabilities() []agentcore.Capability {
 	}{c.DocumentSources, c.NativeParserPath})
 	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
+		{Name: "development.test", PolicyRef: digest(c.RunnerFingerprint + ":" + c.developmentFingerprint()), Risk: "local", MaxLevel: 3, Available: c.runnerConfigured()},
 		{Name: "development.snapshot", PolicyRef: c.developmentFingerprint(), Risk: "read", MaxLevel: 1, Available: len(c.DevelopmentSources) > 0},
 		{Name: "development.propose", PolicyRef: digest(c.ModelFingerprint + ":" + c.developmentFingerprint()), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.DevelopmentSources) > 0},
 		{Name: "research.fetch", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 1, Available: len(c.ResearchHosts) > 0},

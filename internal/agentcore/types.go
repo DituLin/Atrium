@@ -114,6 +114,7 @@ type Event struct {
 
 // Run retains each attempt's terminal result without exposing its lease token.
 type Run struct {
+	RunnerJobID            string     `json:"runner_job_id,omitempty"`
 	CapabilityName         string     `json:"capability_name,omitempty"`
 	CapabilityPolicyDigest string     `json:"capability_policy_digest,omitempty"`
 	FinishedSequence       int64      `json:"finished_sequence,omitempty"`

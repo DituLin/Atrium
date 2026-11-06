@@ -2,6 +2,8 @@
 
 中文 | [English](task-assessment.en.md)
 
+隔离测试报告 `development.test` 为 L3。活动执行保留会让其他可领取任务显示 `waiting_runner` / `runner_job_active`；仅在确认清理后解除，不因超时自动视为安全。
+
 任务等级描述内置工具能够交付到哪一步，推进评估说明这项任务此刻能否继续。两者都不是权限或成果验收凭证。例如，`context.digest` 可以完全自动执行，但其工作范围是 L1 信息整理；无需人工操作不等于已经端到端完成个人目标。
 
 ## 宿主类别和默认等级
@@ -19,6 +21,7 @@
 | `task.plan` | `planning` | `analyze` | L2 |
 | `document.draft` | `document` | `produce` | L3 |
 | `development.propose` | `development` | `produce` | L3 |
+| `development.test` | `development` | `verify` | L3 |
 | `delivery.review` | `delivery` | `human_review` | L4 |
 
 L1 负责收集、整理或提取明确资料；L2 提供受限分析和方案；L3 生成中间成果；L4 的当前实现仅表示完整产物准备好后经过人工确认的本地交付流程。**内置工具没有默认 L5**：目前没有一个任务类型同时证明个人目标达成、结果自主验证和最终业务交付。

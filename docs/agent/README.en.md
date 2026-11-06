@@ -53,6 +53,7 @@ Task levels describe the host tool’s delivery scope. A separate advancement as
 - `document.extract`: read operator-configured source IDs for TXT/Markdown/CSV/DOCX/XLSX; PDF requires a separately installed Atrium native parser helper.
 - `development.snapshot`: read explicitly scoped files at a registered fixed repository commit without executing repository code.
 - `development.propose`: after source-disclosure consent, generate structured changes for host static validation and delivery as a diff, manifest and candidate ZIP. This is an L3 intermediate artifact, without automatic tests or original-repository edits. See [development patch candidates](development.en.md).
+- `development.test`: for sources explicitly configured with `go-stdlib-v1`, automatically test baseline and candidate in the dedicated VM and deliver a separate L3 report without modifying the original repository. See [isolated development tests](development-testing.en.md).
 - `delivery.review`: verify all selected approved artifact hashes and create a local delivery receipt.
 
 Model settings are injected into a separate process from a 0600 JSON environment file. Variables and Pi/Codex/Superagent setup are documented in the [adapter guide](../../adapters/agent/README.en.md). Processes have timeout and output caps; cancellation terminates the process group. Chat-session connector permissions are not automatically available to the daemon.
@@ -65,7 +66,7 @@ Hourly execution limits are enforced transactionally and survive restart. Defaul
 
 The console includes Inbox, Outbox, tasks, runs, events, capabilities, artifacts and [background observations](observability.en.md). Configuration availability is separate from actual task-attempt evidence. The daemon records bounded metadata samples every minute; sampled coverage is not continuous health. It supports task creation, cancellation, retry, approval/rejection, paginated history and artifact downloads. Task lease tokens are never sent to the browser. Downloads verify manifest size and SHA-256 and cannot read arbitrary file paths.
 
-After `document.draft` or `development.propose` succeeds, periodic reconciliation creates a local delivery review, binding all four artifacts for development delivery. On macOS, `desktop_notifications: true` enables system notifications containing only a pending-decision count. Whether a banner appears depends on macOS notification settings. Outbox remains the authoritative decision record.
+After `document.draft` or `development.propose` succeeds, periodic reconciliation creates a local delivery review, binding all four artifacts for development delivery. Sources with the fixed test profile first produce an isolated test report, which is bound to the same review. On macOS, `desktop_notifications: true` enables system notifications containing only a pending-decision count. Whether a banner appears depends on macOS notification settings. Outbox remains the authoritative decision record.
 
 ## Background service and migration
 

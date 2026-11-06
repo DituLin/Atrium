@@ -1,6 +1,8 @@
 # Task categories, delivery stages and advancement assessment
 
-[中文](task-assessment.md) | English
+[中文](task-assessment.md)
+
+The isolated test report `development.test` is L3. An active runner reservation makes other otherwise claimable tasks report `waiting_runner` / `runner_job_active`; only confirmed cleanup clears it, not elapsed time. | English
 
 A task level describes the deliverable an implemented tool can produce. Its advancement assessment explains whether that task can proceed now. Neither is permission or proof of outcome acceptance. For example, `context.digest` can run entirely automatically while remaining L1 information organization; needing no manual operation does not establish end-to-end completion of a personal goal.
 
@@ -19,6 +21,7 @@ New tasks derive their category and level from a fixed host tool contract. A cal
 | `task.plan` | `planning` | `analyze` | L2 |
 | `document.draft` | `document` | `produce` | L3 |
 | `development.propose` | `development` | `produce` | L3 |
+| `development.test` | `development` | `verify` | L3 |
 | `delivery.review` | `delivery` | `human_review` | L4 |
 
 L1 collects, organizes or extracts explicit material; L2 provides bounded analysis and plans; L3 produces intermediate artifacts. The current L4 implementation covers only local delivery with human confirmation after complete artifacts are prepared. **No built-in tool defaults to L5**: no current task type proves personal-goal completion, autonomous result verification and final business delivery together.

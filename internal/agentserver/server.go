@@ -140,11 +140,17 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			storeError(w, err)
 			return
 		}
+		jobs, err := s.store.RunnerJobs(r.Context(), 100)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
 		respond(w, 200, struct {
 			agentcore.Snapshot
-			Profiles []agentcore.TaskProfile         `json:"task_profiles"`
-			Sources  []agentcore.ContextSourceStatus `json:"context_sources"`
-		}{snap, agentcore.TaskProfiles(), sources})
+			Profiles   []agentcore.TaskProfile         `json:"task_profiles"`
+			Sources    []agentcore.ContextSourceStatus `json:"context_sources"`
+			RunnerJobs []agentcore.RunnerJob           `json:"runner_jobs"`
+		}{snap, agentcore.TaskProfiles(), sources, jobs})
 	case r.Method == "GET" && (r.URL.Path == "/api/tasks/assessments" || (len(parts) == 4 && parts[1] == "tasks" && parts[3] == "assessment")):
 		var ids []string
 		if len(parts) == 4 {

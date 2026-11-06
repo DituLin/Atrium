@@ -53,6 +53,7 @@ python3 scripts/agent/doctor.py
 - `document.extract`：按操作员配置的源 ID 读取 TXT/Markdown/CSV/DOCX/XLSX；PDF 需要独立安装 Atrium 原生解析助手。
 - `development.snapshot`：读取已登记仓库固定提交中的明确文件集合，不执行仓库代码。
 - `development.propose`：获准共享快照后生成结构化变更，由宿主静态校验并交付差异、清单和候选 ZIP；这是 L3 中间成果，尚不自动测试或改写原仓库。见[研发补丁候选](development.md)。
+- `development.test`：对明确启用 `go-stdlib-v1` 的来源，自动在专用 VM 内测试基线和候选，交付独立 L3 报告；不修改原仓库。见[隔离研发测试](development-testing.md)。
 - `delivery.review`：批准后核对全部选定产物哈希，生成本地交付回执。
 
 模型配置只通过一个 0600 JSON 环境文件注入到单独子进程；可用变量和 Pi/Codex/Superagent 配置见[适配器说明](../../adapters/agent/README.md)。进程有时间与输出上限，取消会终止进程组。不要把当前聊天中的连接器权限当作后台服务自动拥有的权限。
@@ -65,7 +66,7 @@ python3 scripts/agent/doctor.py
 
 看板包含 Inbox、Outbox、任务、运行记录、事件、能力、产物及[后台运行观察](observability.md)。配置可用性与真实任务尝试证据分开展示；后台每分钟记录有界元数据采样，采样覆盖不等于连续健康。支持创建任务、取消、重试、批准、拒绝、历史分页及产物下载。任务 lease token 不提供给浏览器。产物下载按已登记 manifest 校验大小及 SHA-256，不接受任意文件路径。
 
-`document.draft` 或 `development.propose` 完成后，周期性对账生成本地交付确认，研发交付绑定全部四份产物。macOS 可通过 `desktop_notifications: true` 启用系统通知，通知仅包含待决策数量，不包含私人事项正文。系统是否展示横幅取决于 macOS 通知设置；看板 Outbox 始终是决策事实来源。
+`document.draft` 或 `development.propose` 完成后，周期性对账生成本地交付确认，研发交付绑定全部四份产物；启用固定测试配置时，先完成隔离测试报告并共同绑定。macOS 可通过 `desktop_notifications: true` 启用系统通知，通知仅包含待决策数量，不包含私人事项正文。系统是否展示横幅取决于 macOS 通知设置；看板 Outbox 始终是决策事实来源。
 
 ## 常驻和迁移
 

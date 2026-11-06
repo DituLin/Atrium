@@ -41,7 +41,12 @@ func (e *Engine) Run(ctx context.Context) {
 	// Revalidate configured evidence and revoke retired sources before any worker
 	// can claim a task left approved by the previous process.
 	for {
-		err := e.Perceive(ctx)
+		err := e.recoverRunnerJobs(ctx, true)
+		if err != nil {
+			err = errors.Join(errPerceptionBarrier, err)
+		} else {
+			err = e.Perceive(ctx)
+		}
 		if err == nil {
 			break
 		}
@@ -116,6 +121,9 @@ func (e *Engine) Perceive(ctx context.Context) (returnErr error) {
 		return errors.Join(errPerceptionBarrier, err)
 	}
 	if err := e.checkStorage(ctx); err != nil {
+		return errors.Join(errPerceptionBarrier, err)
+	}
+	if err := e.recoverRunnerJobs(ctx, false); err != nil {
 		return errors.Join(errPerceptionBarrier, err)
 	}
 	var errs []error
@@ -211,6 +219,8 @@ func (e *Engine) Tick(ctx context.Context, worker string) (bool, error) {
 	if err != nil { /* Preserve the resource error; no tool or model starts. */
 	} else if task.Kind == "task.plan" {
 		result, err = e.plan(runCtx, *task)
+	} else if task.Kind == "development.test" {
+		result, err = e.developmentTest(runCtx, *task)
 	} else {
 		var input json.RawMessage
 		input, err = e.prepareInput(runCtx, *task)
@@ -340,6 +350,10 @@ func (e *Engine) prepareInput(ctx context.Context, task agentcore.Task) (json.Ra
 }
 
 func safeToolCode(err error) string {
+	switch err.Error() {
+	case "development_runner_execution_interrupted", "development_runner_cleanup_unconfirmed", "development_runner_recovery_unconfigured", "development_runner_policy_changed", "development_runner_response_invalid", "development_test_profile_unavailable", "development_test_input_invalid":
+		return err.Error()
+	}
 	if strings.HasPrefix(err.Error(), "development_") {
 		return "development_validation_failed"
 	}

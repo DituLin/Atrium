@@ -78,7 +78,7 @@ SQLite、索引、原件缓冲及缓存位于本机磁盘，SQLite 不放在 SMB
 
 新增独立的 [Atrium Agent 服务](docs/agent/README.md)：私有任务账本、L1–L5 策略、依赖图与并行 worker、Inbox/Outbox、受鉴权看板、产物校验、重试和恢复。它可复用现有 MCP 与文档解析器，通过受限 Pi/Codex 适配器生成计划和草稿，并读取明确获准的公开网页。
 
-任务中心已增加[阶段与推进判断](docs/agent/task-assessment.md)；[结构化 Atrium 来源](docs/agent/atrium-context.md)保留权限、覆盖和时效证据。独立[隔离研发环境](docs/agent/isolated-runner.md)已通过真实合成安全验收，尚未接入后台模型修复循环。
+任务中心已增加[阶段与推进判断](docs/agent/task-assessment.md)；[结构化 Atrium 来源](docs/agent/atrium-context.md)保留权限、覆盖和时效证据。[隔离研发测试](docs/agent/development-testing.md)已接入后台任务：真实 Codex 合成补丁完成 VM 基线失败、候选通过、报告绑定人工交付，并通过进程强杀恢复；仍限明确登记的离线 Go 文件，不自动应用到原仓库。
 
 模型资料分享默认先进入 Outbox；外部发送与发布尚未实现。真实 Core 授权、模型账号可用性和长期运行验收分别记录，不能把代码或合成测试通过等同于完整自主管家交付。使用 `make build-agent` 构建，配置与证据见该服务文档。
 

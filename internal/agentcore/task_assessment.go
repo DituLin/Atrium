@@ -57,6 +57,10 @@ func (s *Store) AssessTasks(ctx context.Context, ids []string) (result []TaskAss
 		return result, nil
 	}
 	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
+		runnerBusy, err := runnerActive(ctx, tx)
+		if err != nil {
+			return err
+		}
 		budgetExhausted := false
 		if s.opts.MaxRunsPerHour > 0 {
 			var count int
@@ -79,7 +83,7 @@ func (s *Store) AssessTasks(ctx context.Context, ids []string) (result []TaskAss
 				}
 				evidence[t.Kind] = health
 			}
-			a, e := s.assessTask(ctx, tx, t, base, registered, evidence[t.Kind], budgetExhausted, now)
+			a, e := s.assessTask(ctx, tx, t, base, registered, evidence[t.Kind], budgetExhausted, runnerBusy, now)
 			if e != nil {
 				return e
 			}
@@ -126,7 +130,7 @@ func assessmentCapabilityHealth(ctx context.Context, tx *sql.Tx, c Capability) (
 	return h, nil
 }
 
-func (s *Store) assessTask(ctx context.Context, tx *sql.Tx, t Task, base Capability, registered bool, health *CapabilityHealth, budgetExhausted bool, now time.Time) (TaskAssessment, error) {
+func (s *Store) assessTask(ctx context.Context, tx *sql.Tx, t Task, base Capability, registered bool, health *CapabilityHealth, budgetExhausted bool, runnerBusy bool, now time.Time) (TaskAssessment, error) {
 	p, known := knownTaskProfile(t.Kind)
 	if !known {
 		p = TaskProfile{Category: t.Category, WorkStage: "unclassified", DefaultLevel: t.Level, Scope: "Custom host capability; deliverable and verification contract not classified", Version: "custom-unclassified-v1", Gaps: []string{"custom_verification_unknown"}}
@@ -271,6 +275,9 @@ func (s *Store) assessTask(ctx context.Context, tx *sql.Tx, t Task, base Capabil
 	}
 	if budgetExhausted {
 		block("waiting_budget", 30, "hourly_run_budget", "wait", "")
+	}
+	if runnerBusy {
+		block("waiting_runner", 50, "runner_job_active", "wait", "")
 	}
 	if a.Advance == "ready" {
 		reason("eligible_for_claim", "system", "")

@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "date": "2026-11-07",
+  "scope": "Explicit offline Go candidate verification through a daemon and dedicated VM",
+  "live_synthetic_workflow": {
+    "successful_flow_tasks": 4,
+    "successful_flow_runs": 4,
+    "total_tasks_with_recovery": 5,
+    "total_runs_with_recovery": 5,
+    "simulated_test_approvals": 2,
+    "live_codex": true,
+    "original_source_unchanged": true,
+    "unchanged_test_files": true,
+    "baseline_command_failed": true,
+    "candidate_command_passed": true,
+    "artifact_and_output_hashes_verified": true,
+    "report_bound_to_local_delivery": true,
+    "daemon_sigkill_while_vm_running": true,
+    "restart_cleaned_owned_containers": true,
+    "cancelled_probe_attempts": 1,
+    "cancelled_probe_not_reexecuted": true
+  },
+  "host_regression": {
+    "full_go": "passed",
+    "core_race": "passed",
+    "development_validation_race": "passed",
+    "runtime_race": "passed",
+    "server_race": "passed",
+    "go_vet": "passed",
+    "controller_tests": 16,
+    "bootstrap_tests": 14,
+    "canary_io_tests": 6,
+    "python_general_tests": 23,
+    "real_service_backup_restore_runner_identity_and_closed_job": "passed",
+    "release_boundary_tests": 7,
+    "chrome_desktop_mobile": "passed",
+    "chrome_javascript_errors": 0
+  },
+  "review_fixes": [
+    "bare image digest agreement",
+    "required exit status and strict response schema",
+    "stale source delivery does not stop other candidates",
+    "recovery bound to original runner fingerprint",
+    "bounded sidecar retention",
+    "interrupted atomic state file recovery"
+  ],
+  "limits": [
+    "synthetic source and simulated approvals only",
+    "no production source registration added",
+    "no automatic original repository modification or publication",
+    "fixed scoped offline Go command; no complete coverage guarantee",
+    "no general L5 claim",
+    "VM login startup and long-term acceptance remain separate"
+  ]
+}

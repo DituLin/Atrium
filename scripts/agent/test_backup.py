@@ -302,6 +302,12 @@ class BackupTests(unittest.TestCase):
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             seed.execute('INSERT INTO agent_context_sources VALUES(?,?,?,?,?,?,?)', ('synthetic-structured-history','synthetic-revision','synthetic-digest',0,1,stamp,stamp))
             seed.execute('INSERT INTO agent_context_metadata VALUES(?,?)', ('synthetic-structured-history',json.dumps({'tool':'home_get_status','availability':'unavailable','reason':'permission_denied','received_at':stamp,'coverage_complete':False,'has_more':False})))
+        # Preserve a closed synthetic runner record and its durable install identity.
+        # No container or runner process is started by this backup test.
+        with sqlite3.connect(source / 'agent.db') as seed:
+            owner = seed.execute('SELECT owner_id FROM agent_runner_identity WHERE id=1').fetchone()[0]
+            job = {'job_id':'atrium-00000000000000000000000001','run_id':'synthetic-runner-run','task_id':'synthetic-runner-task','owner_id':owner,'request_sha256':'a'*64,'profile_digest':'b'*64,'image_digest':'c'*64,'state':'closed','reserved_at':'2026-01-01T00:00:00Z','deadline_at':'2026-01-01T00:01:00Z','finished_at':'2026-01-01T00:00:10Z','outcome':'recovered'}
+            seed.execute('INSERT INTO agent_runner_jobs VALUES(?,?,?,?,?)',(job['job_id'],job['run_id'],'closed',job['deadline_at'],json.dumps(job)))
         packaged = self.root / 'real-backup'
         manifest = self.tool.backup_state(source, packaged)
         self.assertGreaterEqual(manifest['database']['runs'], 1)
@@ -315,7 +321,7 @@ class BackupTests(unittest.TestCase):
         snapshot_db = sqlite3.connect(packaged / 'agent.db')
         restored_db = sqlite3.connect(restored / 'agent.db')
         try:
-            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs'):
+            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs', 'agent_runner_identity', 'agent_runner_jobs'):
                 saved = snapshot_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
                 self.assertTrue(saved)
                 self.assertEqual(restored_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), saved)

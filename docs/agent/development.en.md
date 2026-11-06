@@ -1,6 +1,8 @@
 # Development patch candidates
 
-[中文](development.md) | English
+[中文](development.md)
+
+Optional `development.test` now implements a separate [isolated test report](development-testing.en.md), requiring an explicit fixed test scope. The proposal’s static manifest described here remains unverified and is not rewritten by later tests. | English
 
 This phase implements `development.snapshot` and `development.propose`: read explicitly scoped files from a registered repository at a fixed commit, obtain source-disclosure approval, ask the configured tool-free model for structured changes, then have the host generate a patch, manifest and candidate archive. This is an **L3 intermediate deliverable**, not a coding worker that runs tests, changes the original repository or opens PRs automatically. This document describes the current branch implementation; it does not claim deployment or authorization for private repositories.
 

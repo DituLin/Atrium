@@ -104,4 +104,6 @@ test-agent:
 	go test -race ./internal/agentcontext ./internal/agentdevelopment ./internal/agentcore ./internal/agentruntime ./internal/agentserver ./internal/agenttools ./cmd/atrium-agent
 	python3 -m unittest discover -s scripts/agent -p 'test_*.py'
 	python3 -m unittest discover -s deploy/agent -p 'test_release.py'
+	python3 -B -m unittest discover -s deploy/agent -p '*_test.py'
+	python3 -B scripts/agent/runner-canary-test.py
 	cd adapters/agent && npm test

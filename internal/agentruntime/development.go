@@ -23,6 +23,7 @@ import (
 // DevelopmentSource is operator-owned. No task or model can select a checkout,
 // branch, revision, or additional source file at execution time.
 type DevelopmentSource struct {
+	TestProfile    string   `json:"test_profile,omitempty"`
 	Path           string   `json:"path"`
 	Commit         string   `json:"commit"`
 	Files          []string `json:"files"`
@@ -43,6 +44,9 @@ func (c Config) validateDevelopmentSources() error {
 		return errors.New("development_resource_limit")
 	}
 	for id, source := range c.DevelopmentSources {
+		if source.TestProfile != "" && source.TestProfile != "go-stdlib-v1" {
+			return errors.New("development_test_profile_invalid")
+		}
 		if !filepath.IsAbs(source.Path) || filepath.Clean(source.Path) != source.Path || len(source.Files)+len(source.AllowedCreates) == 0 {
 			return errors.New("development_invalid_source")
 		}
