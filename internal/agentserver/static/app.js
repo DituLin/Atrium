@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 let sessionGeneration = 0;
 let createDependencies = [];
 let createSnapshot = null;
+let observability = null, observabilityError = "", observabilityLoading = false, observabilityRequest = 0;
 let historyCursor = "",
   historyDone = false;
 let token = "",
@@ -46,6 +47,7 @@ const viewLabels = {
     "每一件事，都有进展。",
     "查看任务依赖、执行等级、重试与最终交付成果。",
   ],
+  observability: ["观察运行，核对证据。", "采样覆盖与能力执行证据帮助发现问题，不替代权限审核或连续健康保证。"],
   audit: ["每一步，都有迹可循。", "持续记录状态变化、工具执行与人工决策。"],
   capabilities: [
     "知道能做什么。",
@@ -145,6 +147,10 @@ async function mutate(path, payload) {
 }
 function lock() {
   sessionGeneration++;
+  observability = null;
+  observabilityError = "";
+  observabilityLoading = false;
+  observabilityRequest++;
   token = "";
   historyCursor = "";
   historyDone = false;
@@ -214,6 +220,7 @@ async function refresh() {
     $("connection").classList.add("live");
     $("last-updated").textContent = "最近同步 " + time(new Date());
     render();
+    if (["observability", "capabilities"].includes(view)) await refreshObservability();
   } catch (error) {
     if (generation !== sessionGeneration) return;
     $("connection").textContent = "● 连接异常";
@@ -222,6 +229,27 @@ async function refresh() {
   } finally {
     loading = false;
     $("refresh").disabled = false;
+  }
+}
+async function refreshObservability() {
+  if (!token || observabilityLoading) return;
+  const generation = sessionGeneration, request = ++observabilityRequest;
+  observabilityLoading = true;
+  try {
+    const response = await api("/api/observability");
+    const next = await response.json();
+    if (generation !== sessionGeneration || request !== observabilityRequest) return;
+    observability = next && typeof next === "object" ? next : null;
+    observabilityError = observability ? "" : "监控报告格式不可用。";
+  } catch (error) {
+    if (generation !== sessionGeneration || request !== observabilityRequest) return;
+    observability = null;
+    observabilityError = "无法获取监控报告：" + error.message;
+  } finally {
+    if (generation === sessionGeneration && request === observabilityRequest) {
+      observabilityLoading = false;
+      if (["observability", "capabilities"].includes(view)) render();
+    }
   }
 }
 function panel(title, kicker) {
@@ -393,6 +421,7 @@ function eventRow(event) {
 function switchView(next) {
   view = next;
   render();
+  if (["observability", "capabilities"].includes(view)) refreshObservability();
   document
     .querySelectorAll(".nav-item")
     .forEach((node) =>
@@ -407,6 +436,7 @@ function render() {
   const filterText = $("task-search")?.value || "",
     filterStatus = $("task-status")?.value || "";
   const activeId = document.activeElement?.id;
+  const openCapabilityEvidence = new Set([...content.querySelectorAll(".capability-evidence[open]")].map(node => node.dataset.capability));
   const openEvidence = new Set([...content.querySelectorAll(".context-evidence[open]")].map((node) => node.dataset.contextId));
   content.replaceChildren();
   if (view === "overview") {
@@ -439,6 +469,8 @@ function render() {
       ? recent.box.append(...events.map(eventRow))
       : recent.box.append(empty("运行事件将在这里出现。"));
     content.append(recent.box);
+  } else if (view === "observability") {
+    renderObservability(content);
   } else if (view === "context") {
     renderContext(content, openEvidence);
   } else if (view === "tasks") {
@@ -505,7 +537,7 @@ function render() {
         el(
           "div",
           "eyebrow",
-          capability.available ? "AVAILABLE" : "UNAVAILABLE",
+          capability.available ? "CONFIGURED · 配置可用" : "UNAVAILABLE · 配置不可用",
         ),
         el("h3", "detail-section", capability.name),
         el(
@@ -518,10 +550,13 @@ function render() {
           "",
           `最高自主等级 L${capability.max_level} · 风险类别 ${capability.risk}`,
         ),
-        badge(capability.available ? "succeeded" : "blocked"),
+        el("p", "capability-boundary", "配置可用不代表安装、凭据或实际执行已验证。"),
       );
+      appendCapabilityEvidence(card, capability.name, openCapabilityEvidence);
       grid.append(card);
     }
+    content.append(el("p", "observation-note", "以下证据来自历史执行尝试，失败也可能发生在前置校验阶段。结果不代表实时在线、凭据有效或通用健康；未知或失败不改变任务权限与审批规则。"));
+    if (observabilityError) content.append(el("p", "observation-note attention-note", observabilityError));
     content.append(grid);
     if (!snapshot.capabilities.length)
       content.append(empty("尚未注册工具能力。"));
@@ -545,6 +580,129 @@ function contextReason(value) {
   if (reason === "due_not_scored: requires open action") return "此项不是未完成行动，截止日期不增加优先级。";
   const split = reason.indexOf("=");
   return split > 0 && labels[reason.slice(0, split)] ? labels[reason.slice(0, split)] + "：" + reason.slice(split + 1).replace(/^(high|medium|low)\b/, (value) => contextPriorityLabels[value]) : reason;
+}
+function appendCapabilityEvidence(card, name, opened) {
+  const entry = Array.isArray(observability?.capability_health) ? observability.capability_health.find(item => item.name === name) : null;
+  const labels = { unknown: "尚无当前策略执行证据", succeeded: "最近历史尝试成功", failed: "最近历史尝试失败", interrupted: "最近历史尝试中断" };
+  const state = Object.hasOwn(labels, entry?.state) ? entry.state : "unknown";
+  card.append(el("div", "capability-state " + state, labels[state]));
+  if (!entry) {
+    card.append(el("p", "capability-boundary", observabilityLoading ? "正在读取执行证据…" : "没有可用的证据报告；不能据此判断执行是否成功。"));
+    return;
+  }
+  card.append(el("p", "capability-boundary", "证据报告中的配置状态：" + (entry.configured === true ? "配置可用" : "配置不可用")));
+  const detail = el("details", "capability-evidence");
+  detail.dataset.capability = name;
+  detail.open = opened.has(name);
+  detail.append(el("summary", "", "查看策略与执行证据"), detailSection("当前策略摘要", entry.policy_digest || "未知"));
+  for (const [key, title] of [["latest", "当前策略最近尝试"], ["last_success", "当前策略最近成功"], ["last_failure", "当前策略最近失败"], ["historical_latest", "其他策略最近尝试 · 不验证当前策略"]]) {
+    const observation = entry[key];
+    if (!observation) continue;
+    const row = el("section", "detail-section capability-observation");
+    row.append(el("h3", "", title), observationFacts([
+      ["结果", labels[observation.outcome] || "未知"], ["结束时间", time(observation.at)],
+      ["执行 ID", observation.run_id || "未知"], ["任务 ID", observation.task_id || "未知"],
+      ["结束序号", observedNumber(observation.sequence)],
+      ["策略摘要", observation.policy_digest || "未知"],
+    ]));
+    if (typeof observation.task_id === "string" && observation.task_id) row.append(button("查看执行任务 →", "secondary", async () => {
+      const generation = sessionGeneration;
+      try {
+        const response = await api("/api/tasks/" + encodeURIComponent(observation.task_id));
+        const task = await response.json();
+        if (generation === sessionGeneration) showTask(task);
+      } catch (error) { if (generation === sessionGeneration) notice(error.message); }
+    }));
+    detail.append(row);
+  }
+  card.append(detail);
+}
+function observedNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value.toLocaleString("zh-CN") : "未知";
+}
+function observedDuration(milliseconds) {
+  if (typeof milliseconds !== "number" || !Number.isFinite(milliseconds) || milliseconds < 0) return "未知";
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+  return `${Math.floor(seconds / 3600)} 小时 ${Math.floor(seconds % 3600 / 60)} 分`;
+}
+function observationFacts(pairs) {
+  const list = el("dl", "observation-facts");
+  for (const [label, value] of pairs) {
+    const entry = el("div", "observation-fact");
+    entry.append(el("dt", "", label), el("dd", "", value));
+    list.append(entry);
+  }
+  return list;
+}
+function renderObservability(content) {
+  const report = observability?.observation_report;
+  const intro = panel("后台运行观察", "SAMPLED OBSERVATIONS · NOT A HEALTH SLO");
+  intro.box.append(el("p", "observation-note", "独立采样周期为 60 秒。采样之间可能发生未观察到的故障；采样覆盖不等于连续运行或健康时长。成功任务总数也不能证明所有能力健康。"));
+  content.append(intro.box);
+  if (!report) {
+    intro.box.append(empty(observabilityError || (observabilityLoading ? "正在读取监控报告…" : "尚无监控报告，等待本机服务提供观察数据。")));
+    return;
+  }
+  intro.box.append(observationFacts([
+    ["报告生成", time(report.generated_at)], ["窗口开始", time(report.window_started_at)],
+    ["保留窗口", `${observedNumber(report.retention_days)} 天`], ["行数上限", observedNumber(report.row_limit)],
+    ["采样数", observedNumber(report.sample_count)], ["进程实例数", observedNumber(report.instance_count)],
+    ["首次观察", time(report.first_observed_at)], ["最近观察", time(report.last_observed_at)],
+    ["进程采样覆盖时长", observedDuration(report.sampled_coverage_ms)],
+    ["最长进程采样连续段", observedDuration(report.longest_sampled_segment_ms)],
+    ["采样之间未覆盖时长", observedDuration(report.uncovered_between_samples_ms)],
+    ["采样断点", observedNumber(report.discontinuities)],
+    ["最大采样间隔", observedDuration(report.largest_gap_ms)],
+    ["时钟异常", observedNumber(report.clock_anomalies)],
+    ["窗口外暂未清理采样", observedNumber(report.omitted_expired)],
+    ["按时间清理的累计采样", observedNumber(report.pruned_by_age)],
+    ["按行数清理的累计采样", observedNumber(report.pruned_by_count)],
+    ["存储统计不完整的采样", observedNumber(report.incomplete_storage_samples)],
+  ]));
+  if (report.truncated) intro.box.append(el("p", "observation-note attention-note", "保留策略已清理或过滤过期采样；当前报告不是完整历史，未保留的数据不代表没有发生过任务或故障。"));
+  const latest = report.latest;
+  if (!latest) {
+    intro.box.append(empty("尚无采样。没有数据不等于服务健康。"));
+    return;
+  }
+  const age = new Date(report.generated_at).getTime() - new Date(latest.observed_at).getTime();
+  const ageText = !Number.isFinite(age) ? "未知" : age < 0 ? "时钟异常：采样时间晚于报告时间" : observedDuration(age) + (age > 120000 ? " · 超过两个采样周期" : "");
+  const current = panel("最近一次采样", "POINT-IN-TIME COUNTS");
+  current.box.classList.add("detail-section");
+  current.box.append(observationFacts([
+    ["采样年龄（相对报告时间）", ageText], ["实例 ID", latest.instance_id || "未知"],
+    ["序号", observedNumber(latest.sequence)], ["进程启动", time(latest.process_started_at)],
+    ["采样开始", time(latest.sample_started_at)], ["采样完成", time(latest.observed_at)],
+    ["进程单调时钟", observedDuration(latest.monotonic_ms)],
+  ]));
+  const counts = latest.counts || {}, tasks = counts.tasks || {}, runs = counts.runs || {};
+  current.box.append(el("h3", "observation-subtitle", "任务与人工决策（采样时刻）"), observationFacts([
+    ["任务总数", observedNumber(tasks.total)], ["等待执行", observedNumber(tasks.queued)],
+    ["执行中", observedNumber(tasks.running)], ["等待重试", observedNumber(tasks.retry_wait)],
+    ["受阻", observedNumber(tasks.blocked)], ["任务待确认", observedNumber(tasks.waiting_approval)],
+    ["任务成功", observedNumber(tasks.succeeded)], ["任务失败", observedNumber(tasks.failed)],
+    ["任务取消", observedNumber(tasks.cancelled)], ["待审批", observedNumber(counts.approvals_pending)],
+    ["过期审批", observedNumber(counts.approvals_expired)], ["过期执行租约", observedNumber(counts.expired_leases)],
+    ["执行结果未知", observedNumber(counts.outcome_unknown)], ["待交付", observedNumber(counts.delivery_pending)],
+  ]));
+  current.box.append(el("h3", "observation-subtitle", "执行尝试"), observationFacts([
+    ["尝试总数", observedNumber(runs.total)], ["运行尝试", observedNumber(runs.running)],
+    ["成功尝试", observedNumber(runs.succeeded)], ["失败尝试", observedNumber(runs.failed)],
+    ["租约过期尝试", observedNumber(runs.lease_expired)], ["取消尝试", observedNumber(runs.cancelled)],
+    ["最近一小时尝试", observedNumber(counts.runs_last_hour)],
+    ["滚动一小时执行次数上限", counts.run_budget_limit === 0 ? "未设置执行次数上限" : observedNumber(counts.run_budget_limit)],
+    ["执行次数预算状态", counts.run_budget_exhausted === true ? "采样时已用尽" : counts.run_budget_exhausted === false ? "采样时未用尽" : "未知"],
+  ]));
+  const storage = latest.storage || {};
+  current.box.append(el("p", "observation-note", "采样不消耗执行次数。未设置次数上限不表示资源无限，其他权限与资源限制仍然有效。"));
+  current.box.append(el("h3", "observation-subtitle", "私有状态存储"), observationFacts([
+    ["受管私有状态逻辑字节", observedNumber(storage.bytes)], ["文件数", observedNumber(storage.files)],
+    ["统计状态", storage.complete === true ? "完整采样" : storage.complete === false ? "部分采样 · 仅已测量部分" : "未知"],
+    ["错误代码", storage.error_code || "—"], ["模型费用 / CPU / 内存", "未采集 · 未知"],
+  ]), el("p", "observation-note", "逻辑字节是在扫描期间读取的非原子统计，不等于某一时刻的总量、磁盘实际分配量或总可用空间。报告只显示统计元信息，不显示私有文件路径。"));
+  content.append(current.box);
 }
 function renderContext(content, openEvidence) {
   const box = panel("个人上下文", "CONTEXT · SOURCES & EVIDENCE");

@@ -161,23 +161,27 @@ func (c Config) Capabilities() []agentcore.Capability {
 	}
 	model := c.NodePath != "" && c.AdapterPath != "" && c.ModelEnvFile != ""
 	networkSettings, _ := json.Marshal(struct {
-		Hosts                       []string
-		IPs                         map[string][]string
-		BrowserPath, BrowserChannel string
-	}{c.ResearchHosts, c.ResearchIPs, c.BrowserAdapterPath, c.BrowserChannel})
+		Hosts                                 []string
+		IPs                                   map[string][]string
+		BrowserPath, BrowserChannel, NodePath string
+	}{c.ResearchHosts, c.ResearchIPs, c.BrowserAdapterPath, c.BrowserChannel, c.NodePath})
 	networkPolicy := digest(string(networkSettings))
+	documentSettings, _ := json.Marshal(struct {
+		Sources map[string]string
+		Parser  string
+	}{c.DocumentSources, c.NativeParserPath})
 	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
 		{Name: "development.snapshot", PolicyRef: c.developmentFingerprint(), Risk: "read", MaxLevel: 5, Available: len(c.DevelopmentSources) > 0},
 		{Name: "development.propose", PolicyRef: digest(c.ModelFingerprint + ":" + c.developmentFingerprint()), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.DevelopmentSources) > 0},
 		{Name: "research.fetch", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 5, Available: len(c.ResearchHosts) > 0},
-		{Name: "document.extract", Risk: "read", MaxLevel: 5, Available: len(c.DocumentSources) > 0},
+		{Name: "document.extract", PolicyRef: digest(string(documentSettings)), Risk: "read", MaxLevel: 5, Available: len(c.DocumentSources) > 0},
 		{Name: "browser.inspect", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 5, Available: c.NodePath != "" && c.BrowserAdapterPath != "" && len(c.ResearchHosts) > 0},
 		{Name: "context.digest", Risk: "local", MaxLevel: 5, Available: true},
-		{Name: "repo.inspect", Risk: "read", MaxLevel: 5, Available: c.Workspace != ""},
+		{Name: "repo.inspect", PolicyRef: digest(c.Workspace), Risk: "read", MaxLevel: 5, Available: c.Workspace != ""},
 		{Name: "document.draft", PolicyRef: c.ModelFingerprint, Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model},
 		{Name: "task.plan", PolicyRef: c.ModelFingerprint, Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && c.ModelPlans},
 		{Name: "delivery.review", Risk: "sensitive", MaxLevel: 4, Available: true},
-		{Name: "atrium.snapshot", Risk: "read", MaxLevel: 5, Available: c.MCPConfig != ""},
+		{Name: "atrium.snapshot", PolicyRef: digest(c.MCPConfig), Risk: "read", MaxLevel: 5, Available: c.MCPConfig != ""},
 	}
 }

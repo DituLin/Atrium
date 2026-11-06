@@ -63,9 +63,9 @@ Hourly execution limits are enforced transactionally and survive restart. Defaul
 
 ## Human approval and console
 
-The console includes Inbox, Outbox, tasks, runs, events, capabilities and artifacts. It supports task creation, cancellation, retry, approval/rejection, paginated history and artifact downloads. Task lease tokens are never sent to the browser. Downloads verify manifest size and SHA-256 and cannot read arbitrary file paths.
+The console includes Inbox, Outbox, tasks, runs, events, capabilities, artifacts and [background observations](observability.en.md). Configuration availability is separate from actual task-attempt evidence. The daemon records bounded metadata samples every minute; sampled coverage is not continuous health. It supports task creation, cancellation, retry, approval/rejection, paginated history and artifact downloads. Task lease tokens are never sent to the browser. Downloads verify manifest size and SHA-256 and cannot read arbitrary file paths.
 
-After `document.draft` or `development.propose` succeeds, periodic reconciliation creates a local delivery review. On macOS, `desktop_notifications: true` enables system notifications containing only a pending-decision count. Whether a banner appears depends on macOS notification settings. Outbox remains the authoritative decision record.
+After `document.draft` or `development.propose` succeeds, periodic reconciliation creates a local delivery review, binding all four artifacts for development delivery. On macOS, `desktop_notifications: true` enables system notifications containing only a pending-decision count. Whether a banner appears depends on macOS notification settings. Outbox remains the authoritative decision record.
 
 ## Background service and migration
 

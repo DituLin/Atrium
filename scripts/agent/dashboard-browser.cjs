@@ -167,6 +167,65 @@ const fs = require("node:fs");
       fullPage: true,
       animations: "disabled",
     });
+  // First verify actual sampler and actual synthetic task outcome through the authenticated API.
+  const observationsResponse = await page.request.get(process.env.ATRIUM_TEST_ORIGIN + "/api/observability", { headers: { Authorization: "Bearer " + token } });
+  if (!observationsResponse.ok()) throw Error("real observation API unavailable");
+  const actualObservability = await observationsResponse.json();
+  if (!(actualObservability.observation_report?.sample_count >= 1) || !actualObservability.observation_report.latest) throw Error("real background sampler has no observation");
+  const digestHealth = actualObservability.capability_health?.find(entry => entry.name === "context.digest");
+  if (digestHealth?.state !== "succeeded" || !digestHealth.latest?.run_id || !digestHealth.last_success) throw Error("completed synthetic task has no current-policy evidence");
+  await page.locator("[data-view=observability]").click();
+  await page.getByRole("heading", { name: "最近一次采样", exact: true }).waitFor();
+  let observationText = await page.locator("#content").innerText();
+  for (const phrase of ["采样覆盖不等于连续运行或健康时长", "进程采样覆盖时长", "采样年龄（相对报告时间）", "未采集 · 未知"])
+    if (!observationText.includes(phrase)) throw Error("observation boundary missing " + phrase);
+  if (process.env.ATRIUM_SCREENSHOTS) await page.screenshot({ path: process.env.ATRIUM_SCREENSHOTS + "/observability-desktop.png", fullPage: true, animations: "disabled" });
+  // Explicit presentation fixtures for situations not manufactured in the live ledger.
+  let observationMode = "stale";
+  const observationFixture = () => {
+    const data = structuredClone(actualObservability), report = data.observation_report;
+    report.generated_at = "2026-11-07T12:00:00Z";
+    if (observationMode === "empty") { report.sample_count = 0; delete report.latest; delete report.first_observed_at; delete report.last_observed_at; return data; }
+    report.latest.observed_at = observationMode === "clock" ? "2026-11-07T12:01:00Z" : "2026-11-07T11:50:00Z";
+    report.latest.counts.run_budget_limit = 7; report.latest.counts.run_budget_exhausted = true;
+    report.latest.storage = { bytes: 1234, files: 2, complete: false, error_code: "synthetic_<img src=x onerror=alert(1)>" };
+    report.truncated = true; report.pruned_by_count = 12; report.pruned_by_age = 7; report.discontinuities = 2;
+    report.clock_anomalies = observationMode === "clock" ? 1 : 0; report.largest_gap_ms = 600000;
+    data.capability_health.slice(0, 4).forEach((entry, index) => {
+      entry.state = ["unknown", "succeeded", "failed", "interrupted"][index]; entry.configured = true;
+      const record = { run_id: "synthetic-run", task_id: "synthetic-task", policy_digest: "a".repeat(64), outcome: entry.state, at: report.generated_at, sequence: 2, error_code: "synthetic_<img src=x onerror=alert(1)>" };
+      delete entry.latest; delete entry.last_success; delete entry.last_failure; delete entry.historical_latest;
+      if (index === 0) entry.historical_latest = { ...record, outcome: "succeeded", policy_digest: "b".repeat(64) };
+      else entry.latest = record;
+    });
+    return data;
+  };
+  await page.route("**/api/observability", route => observationMode === "error" ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"synthetic_unavailable"}' }) : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(observationFixture()) }));
+  await refreshPage();
+  observationText = await page.locator("#content").innerText();
+  for (const phrase of ["超过两个采样周期", "滚动一小时执行次数上限", "采样时已用尽", "部分采样 · 仅已测量部分", "不是完整历史", "synthetic_<img src=x onerror=alert(1)>"])
+    if (!observationText.includes(phrase)) throw Error("incomplete/stale observation presentation missing " + phrase);
+  if (await page.locator("#content img").count()) throw Error("observation metadata rendered as HTML");
+  observationMode = "clock"; await refreshPage();
+  if (!(await page.locator("#content").innerText()).includes("时钟异常：采样时间晚于报告时间")) throw Error("negative sample age hidden");
+  observationMode = "empty"; await refreshPage();
+  if (!(await page.locator("#content").innerText()).includes("尚无采样。没有数据不等于服务健康")) throw Error("empty observation implied health");
+  observationMode = "error"; await refreshPage();
+  if (!(await page.locator("#content").innerText()).includes("无法获取监控报告") || await page.getByRole("heading", { name: "最近一次采样", exact: true }).count()) throw Error("failed observation request retained stale report");
+  observationMode = "stale";
+  await page.locator("[data-view=capabilities]").click(); await refreshPage();
+  const capabilityText = await page.locator("#content").innerText();
+  for (const phrase of ["配置可用不代表安装、凭据或实际执行已验证", "尚无当前策略执行证据", "最近历史尝试成功", "最近历史尝试失败", "最近历史尝试中断", "未知或失败不改变任务权限与审批规则"])
+    if (!capabilityText.includes(phrase)) throw Error("capability evidence boundary missing " + phrase);
+  const unknownCapability = page.locator(".tool-card").filter({ has: page.getByRole("heading", { name: actualObservability.capability_health[0].name, exact: true }) });
+  await unknownCapability.locator("summary").click();
+  if (!(await unknownCapability.innerText()).includes("其他策略最近尝试 · 不验证当前策略")) throw Error("old policy masquerades as current evidence");
+  await refreshPage();
+  if (!(await unknownCapability.locator("details").evaluate(node => node.open))) throw Error("refresh collapsed capability evidence");
+  if (await page.locator("#content img").count()) throw Error("capability metadata rendered as HTML");
+  if (process.env.ATRIUM_SCREENSHOTS) await page.screenshot({ path: process.env.ATRIUM_SCREENSHOTS + "/capability-evidence-desktop.png", fullPage: true, animations: "disabled" });
+  await page.unroute("**/api/observability");
+  await page.locator("[data-view=overview]").click();
   let approvalPresentationKind = "document.draft";
   // Valid empty ZIP: synthetic presentation fixture, not a model-produced archive.
   const syntheticZip = Buffer.from("504b05060000000000000000000000000000000000000000", "hex");
@@ -329,6 +388,11 @@ const fs = require("node:fs");
     await page.locator(".context-card summary").first().click();
     if (process.env.ATRIUM_SCREENSHOTS) await page.screenshot({ path: process.env.ATRIUM_SCREENSHOTS + "/context-mobile.png", fullPage: true, animations: "disabled" });
   }
+  await page.locator("[data-view=observability]").click();
+  await page.getByRole("heading", { name: "最近一次采样", exact: true }).waitFor();
+  if (process.env.ATRIUM_SCREENSHOTS) await page.screenshot({ path: process.env.ATRIUM_SCREENSHOTS + "/observability-mobile.png", fullPage: true, animations: "disabled" });
+  await page.locator("[data-view=capabilities]").click();
+  await page.locator(".capability-evidence summary").first().click();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
@@ -400,6 +464,32 @@ const fs = require("node:fs");
     if (await page.locator(".context-evidence").count()) throw Error("private context evidence remains after lock");
     await page.unroute("**/api/snapshot");
   }
+  await page.unroute("**/api/tasks/history?**");
+  await page.locator("#token").fill(token);
+  await page.getByRole("button", { name: "连接 →", exact: true }).click();
+  await page.locator("#workspace").waitFor({ state: "visible" });
+  let releaseObservation, observedRequest;
+  const observationHeld = new Promise(resolve => { releaseObservation = resolve; });
+  const observationStarted = new Promise(resolve => { observedRequest = resolve; });
+  await page.route("**/api/observability", async route => {
+    const response = await route.fetch(); observedRequest(); await observationHeld; await route.fulfill({ response });
+  });
+  await page.locator("[data-view=observability]").click();
+  await observationStarted;
+  await page.locator("#lock-mobile").click();
+  releaseObservation();
+  await page.waitForTimeout(300);
+  if (await page.locator("#content").textContent() || await page.locator(".capability-evidence").count()) throw Error("late observation response repopulated locked UI");
+  await page.unroute("**/api/observability");
+  // Failed fetch after reconnect must not uncover a previous session's report.
+  await page.route("**/api/observability", route => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"synthetic_unavailable"}' }));
+  await page.locator("#token").fill(token);
+  await page.getByRole("button", { name: "连接 →", exact: true }).click();
+  await page.locator("#workspace").waitFor({ state: "visible" });
+  await page.getByText(/无法获取监控报告/).waitFor();
+  if (await page.getByRole("heading", { name: "最近一次采样", exact: true }).count()) throw Error("observation cache survived lock");
+  await page.locator("#lock-mobile").click();
+  await page.unroute("**/api/observability");
   if (errors.length) throw Error(JSON.stringify(errors));
   console.log(
     JSON.stringify({
@@ -428,6 +518,12 @@ const fs = require("node:fs");
       contextEmptyPresentation: contextEnabled,
       contextMissingNotCompleted: contextEnabled,
       contextSnapshotLockRace: contextEnabled,
+      actualBackgroundObservation: true,
+      actualCapabilityRunEvidence: true,
+      observationBoundaryPresentation: true,
+      capabilityPolicyPresentation: true,
+      observationLockRace: true,
+      observationLockClearsCache: true,
       consoleErrors: errors.length,
     }),
   );

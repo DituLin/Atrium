@@ -114,15 +114,18 @@ type Event struct {
 
 // Run retains each attempt's terminal result without exposing its lease token.
 type Run struct {
-	ID         string     `json:"id"`
-	TaskID     string     `json:"task_id"`
-	Worker     string     `json:"worker"`
-	Attempt    int        `json:"attempt"`
-	Status     string     `json:"status"`
-	StartedAt  time.Time  `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	Result     Result     `json:"result"`
-	ErrorCode  string     `json:"error_code,omitempty"`
+	CapabilityName         string     `json:"capability_name,omitempty"`
+	CapabilityPolicyDigest string     `json:"capability_policy_digest,omitempty"`
+	FinishedSequence       int64      `json:"finished_sequence,omitempty"`
+	ID                     string     `json:"id"`
+	TaskID                 string     `json:"task_id"`
+	Worker                 string     `json:"worker"`
+	Attempt                int        `json:"attempt"`
+	Status                 string     `json:"status"`
+	StartedAt              time.Time  `json:"started_at"`
+	FinishedAt             *time.Time `json:"finished_at,omitempty"`
+	Result                 Result     `json:"result"`
+	ErrorCode              string     `json:"error_code,omitempty"`
 }
 type Snapshot struct {
 	Context          []ContextItem `json:"context"`

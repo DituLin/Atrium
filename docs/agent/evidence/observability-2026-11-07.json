@@ -1,0 +1,19 @@
+{
+  "date": "2026-11-07",
+  "status": "passed",
+  "synthetic_only": true,
+  "actual_wait_seconds": 58.927,
+  "sampled_coverage_ms": 60004,
+  "restart_instances": 2,
+  "restart_discontinuities": 1,
+  "budget_preserved": true,
+  "current_policy_execution_evidence": true,
+  "metadata_omits_private_fixture": true,
+  "continuous_health_claim": false,
+  "model_calls": 0,
+  "limits": [
+    "Real short elapsed-time validation; not a 24-hour observation or health SLO.",
+    "No production Outbox decisions or private source disclosure.",
+    "Storage scan uses logical metadata and is not an atomic filesystem snapshot."
+  ]
+}

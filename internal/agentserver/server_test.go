@@ -207,3 +207,20 @@ func TestBinaryArtifactDownloadUsesSafeTypeExtension(t *testing.T) {
 		})
 	}
 }
+
+func TestObservabilityRequiresAuthenticationAndOmitsPayload(t *testing.T) {
+	s, h, _ := fixture(t)
+	const marker = "synthetic-private-observation-marker"
+	enqueue(t, s, "read", marker)
+	require.Equal(t, 401, request(h, "GET", "/api/observability", "", "", "").Code)
+	w := request(h, "GET", "/api/observability", "", testToken, "")
+	require.Equal(t, 200, w.Code)
+	require.NotContains(t, w.Body.String(), marker)
+	require.NotContains(t, w.Body.String(), testToken)
+	var report map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &report))
+	require.Contains(t, report, "capability_health")
+	require.Contains(t, report, "observation_report")
+	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	require.Equal(t, 404, request(h, "POST", "/api/observability", "{}", testToken, "http://localhost").Code)
+}

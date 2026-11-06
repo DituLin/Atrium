@@ -3,6 +3,7 @@ package agentserver
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/DituLin/Atrium/internal/agentcore"
 )
@@ -110,6 +112,20 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/api/observability":
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		capabilities, err := s.store.CapabilityHealth(ctx)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		observations, err := s.store.ObservationReport(ctx)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		respond(w, 200, map[string]any{"capability_health": capabilities, "observation_report": observations})
 	case r.Method == "GET" && r.URL.Path == "/api/snapshot":
 		snap, err := s.store.Snapshot(r.Context())
 		if err != nil {

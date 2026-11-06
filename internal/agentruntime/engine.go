@@ -29,6 +29,11 @@ func (e *Engine) log(code string) {
 	}
 }
 func (e *Engine) Run(ctx context.Context) {
+	observationCtx, stopObserving := context.WithCancel(ctx)
+	observationsDone := make(chan struct{})
+	go func() { defer close(observationsDone); e.observe(observationCtx) }()
+	defer func() { stopObserving(); <-observationsDone }()
+
 	// Revalidate configured evidence and revoke retired sources before any worker
 	// can claim a task left approved by the previous process.
 	for {

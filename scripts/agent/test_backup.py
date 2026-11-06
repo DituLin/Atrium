@@ -286,6 +286,15 @@ class BackupTests(unittest.TestCase):
             self.fail('synthetic task failed to complete')
         self.assertTrue(before['runs'])
         self.assertEqual({item['state'] for item in before['context']}, {'observed', 'open', 'completed'})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            observed_before = request(origin, token, '/api/observability')['observation_report']
+            if observed_before['sample_count'] > 0:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('synthetic daemon did not persist an observation')
+        original_instance = observed_before['latest']['instance_id']
         packaged = self.root / 'real-backup'
         manifest = self.tool.backup_state(source, packaged)
         self.assertGreaterEqual(manifest['database']['runs'], 1)
@@ -299,7 +308,7 @@ class BackupTests(unittest.TestCase):
         snapshot_db = sqlite3.connect(packaged / 'agent.db')
         restored_db = sqlite3.connect(restored / 'agent.db')
         try:
-            for table in ('agent_context_sources', 'agent_context_items'):
+            for table in ('agent_context_sources', 'agent_context_items', 'agent_observations', 'agent_observation_retention', 'agent_runs'):
                 saved = snapshot_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
                 self.assertTrue(saved)
                 self.assertEqual(restored_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), saved)
@@ -321,6 +330,17 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(len(after['context']), 3)
         self.assertEqual({item['text'] for item in after['context']}, {item['text'] for item in before['context']})
         self.assertTrue(any(item['state'] == 'completed' for item in after['context']))
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            observed_after = request('http://127.0.0.1:' + str(new_port), new_token, '/api/observability')['observation_report']
+            if observed_after.get('latest', {}).get('instance_id') not in (None, original_instance):
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('restored process reused or did not record an observation identity')
+        self.assertGreaterEqual(observed_after['instance_count'], 2)
+        self.assertGreaterEqual(observed_after['discontinuities'], 1)
+        self.assertGreater(observed_after['sample_count'], observed_before['sample_count'])
 
 
 if __name__ == '__main__':

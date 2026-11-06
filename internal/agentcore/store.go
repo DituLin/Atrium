@@ -142,6 +142,12 @@ func Open(path string, opts Options) (*Store, error) {
 	if e = ensureDevelopmentDeliveries(ctx, tx); e != nil {
 		return fail(e)
 	}
+	if e = ensureCapabilityHealthIndexes(ctx, tx); e != nil {
+		return fail(e)
+	}
+	if e = ensureObservations(ctx, tx); e != nil {
+		return fail(e)
+	}
 	if _, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_policy(digest,body,created_at) VALUES(?,?,?)`, hash(caps), encode(caps), opts.Now().UTC().Format(time.RFC3339Nano)); e != nil {
 		return fail(e)
 	}
@@ -211,13 +217,8 @@ func readTasks(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]Ta
 	return out, rows.Err()
 }
 func save(ctx context.Context, tx *sql.Tx, t *Task, now time.Time, kind, detail string) error {
-	if kind == "claimed" {
-		t.RunID = newID()
-		run := Run{ID: t.RunID, TaskID: t.ID, Worker: t.Worker, Attempt: t.Attempts, Status: "running", StartedAt: now}
-		if _, e := tx.ExecContext(ctx, `INSERT INTO agent_runs(id,body) VALUES(?,?)`, run.ID, encode(run)); e != nil {
-			return e
-		}
-	} else if t.RunID != "" && (kind == "completed" || kind == "failed" || kind == "cancelled" || kind == "lease_expired") {
+	var finishedRun *Run
+	if t.RunID != "" && (kind == "completed" || kind == "failed" || kind == "cancelled" || kind == "lease_expired") {
 		var body string
 		if e := tx.QueryRowContext(ctx, `SELECT body FROM agent_runs WHERE id=?`, t.RunID).Scan(&body); e != nil {
 			return e
@@ -234,9 +235,7 @@ func save(ctx context.Context, tx *sql.Tx, t *Task, now time.Time, kind, detail 
 			run.FinishedAt = &now
 			run.Result = t.Result
 			run.ErrorCode = t.ErrorCode
-			if _, e := tx.ExecContext(ctx, `UPDATE agent_runs SET body=? WHERE id=?`, encode(run), run.ID); e != nil {
-				return e
-			}
+			finishedRun = &run
 		}
 	}
 	t.Version++
@@ -244,7 +243,21 @@ func save(ctx context.Context, tx *sql.Tx, t *Task, now time.Time, kind, detail 
 	if _, e := tx.ExecContext(ctx, `UPDATE agent_tasks SET body=? WHERE id=?`, encode(t), t.ID); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, `INSERT INTO agent_events(body) VALUES(?)`, encode(Event{ID: newID(), TaskID: t.ID, Kind: kind, At: now, Version: t.Version, Detail: detail}))
+	event, e := tx.ExecContext(ctx, `INSERT INTO agent_events(body) VALUES(?)`, encode(Event{ID: newID(), TaskID: t.ID, Kind: kind, At: now, Version: t.Version, Detail: detail}))
+	if e != nil {
+		return e
+	}
+	if finishedRun != nil {
+		// Sequence orders actual terminal transitions even when clocks coincide or
+		// move backwards. Captured claim provenance is preserved across restarts.
+		if finishedRun.CapabilityName != "" && finishedRun.CapabilityPolicyDigest != "" {
+			finishedRun.FinishedSequence, e = event.LastInsertId()
+			if e != nil {
+				return e
+			}
+		}
+		_, e = tx.ExecContext(ctx, `UPDATE agent_runs SET body=? WHERE id=?`, encode(finishedRun), finishedRun.ID)
+	}
 	return e
 }
 func approvalRequired(c Capability) bool { return c.Risk == "external" || c.Risk == "sensitive" }
@@ -578,6 +591,9 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 			end := now.Add(ttl)
 			t.LeaseExpiresAt = &end
 			t.ErrorCode = ""
+			if e = captureClaim(ctx, tx, t, s.capabilities[t.Kind], now); e != nil {
+				return e
+			}
 			if e = save(ctx, tx, t, now, "claimed", worker); e != nil {
 				return e
 			}
