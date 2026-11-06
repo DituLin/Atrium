@@ -2,7 +2,7 @@
 
 [中文](isolated-runner.md)
 
-Current stage: the dedicated VM was installed and started, its pinned Go image was imported and verified, all eight real synthetic acceptance cases and ten local unit tests passed. See [sanitized evidence](isolated-runner-evidence.json). This is not yet integrated into the daemon task executor or a general L5 capability. Existing `development.propose` still delivers a statically checked candidate patch; generated code must not be marked tested because this bootstrap exists.
+Current stage: the dedicated VM was installed and started, its pinned Go image was imported and verified, all eight real synthetic acceptance cases and twenty local unit tests passed. See [sanitized evidence](isolated-runner-evidence.json). This is not yet integrated into the daemon task executor or a general L5 capability. Existing `development.propose` still delivers a statically checked candidate patch; generated code must not be marked tested because this bootstrap exists.
 
 ## Pinned installation
 
@@ -17,7 +17,7 @@ python3 scripts/agent/runner-canary.py --root /absolute/private/agent-runner
 python3 deploy/agent/runner.py stop --root /absolute/private/agent-runner
 ```
 
-The parent directory must exist. The script creates a `0700` root; an existing directory must have its ownership marker or installation refuses to overwrite it. Path symlinks are rejected. `install` does not start a VM; `start` does not run tasks; `pull` downloads the pinned Go image separately. No login service is installed and no other Docker instance is deleted. Do not expose these operator commands as arbitrary model shell tools.
+The parent directory must exist. The script creates a `0700` root; an existing directory must have its ownership marker or installation refuses to overwrite it. Parent paths are opened with no-follow directory descriptors; existing output leaves must be regular files. Metadata and archives use private atomic writes; synthetic host secrets use unique exclusive creation. Loader and canary entry points verify root ownership/mode, the regular ownership marker, matching repository dependency lock, and installed file hashes before network or VM work. These controls prevent accidental or planted link targets; they do not claim a sandbox against an attacker controlling the same host account. `install` does not start a VM; `start` does not run tasks; `pull` downloads the pinned Go image separately. No login service is installed and no other Docker instance is deleted. Do not expose these operator commands as arbitrary model shell tools.
 
 [runner-lock.json](../../deploy/agent/runner-lock.json) pins Colima 0.10.3, Lima 2.2.1, Docker CLI 29.9.3, the Ubuntu 24.04 Colima-core 0.10.4 image SHA512, and the Linux arm64 manifest digest of Go 1.26.10-bookworm. Colima/Lima digests come from official release assets. The Docker CLI SHA256 was recorded after its first official HTTPS download; no independent signature or upstream checksum list is claimed. The Go image identity was returned by the official registry and independently computed from manifest bytes. Installation rechecks downloads and records hashes of `bin`, `share`, and configuration; subsequent commands verify them before execution. Successful Colima startup rewrites its own configuration, after which its trusted new hash is recorded. This is not a signed defense against an attacker controlling the same user account.
 

@@ -90,5 +90,10 @@
     "docker_engine": "29.5.2",
     "cgroup_version": 2
   },
-  "unit_tests_passed": 10
+  "unit_tests_passed": 10,
+  "post_review_regression": {
+    "recorded_at": "2026-11-06T18:09:27.084025+00:00",
+    "unit_tests_passed": 20,
+    "scope": "host write link rejection, atomic private writes, exclusive secret creation, root and lock validation; no VM rerun"
+  }
 }

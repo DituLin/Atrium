@@ -2,7 +2,7 @@
 
 [English](isolated-runner.en.md)
 
-当前阶段：已安装并启动专用 VM，固定 Go 镜像已导入并验证，八项真实合成验收和十项本地单测全部通过。见[脱敏证据](isolated-runner-evidence.json)。它尚未接入 daemon 的任务执行器，也不是通用 L5 能力。现有 `development.propose` 仍交付静态检查的候选补丁，不能因此标记生成代码已经通过测试。
+当前阶段：已安装并启动专用 VM，固定 Go 镜像已导入并验证，八项真实合成验收和二十项本地单测全部通过。见[脱敏证据](isolated-runner-evidence.json)。它尚未接入 daemon 的任务执行器，也不是通用 L5 能力。现有 `development.propose` 仍交付静态检查的候选补丁，不能因此标记生成代码已经通过测试。
 
 ## 固定安装
 
@@ -17,7 +17,7 @@ python3 scripts/agent/runner-canary.py --root /absolute/private/agent-runner
 python3 deploy/agent/runner.py stop --root /absolute/private/agent-runner
 ```
 
-父目录必须存在。根目录由脚本以 `0700` 创建；已有目录必须有该执行器的归属标记，否则拒绝覆盖。拒绝路径中的符号链接。`install` 不启动 VM；`start` 不自动运行任务；`pull` 单独下载固定 Go 镜像。脚本不安装开机启动、不删除其他 Docker 实例。不要将这些操作员命令暴露为模型可调用的任意 shell。
+父目录必须存在。根目录由脚本以 `0700` 创建；已有目录必须有该执行器的归属标记，否则拒绝覆盖。父目录通过不跟随链接的目录文件描述符打开，已有输出目标必须为普通文件。元数据与归档采用私有原子写入，合成主机秘密文件采用随机名称独占创建。Loader 与 canary 在网络或 VM 操作前核验根目录所有者与权限、普通归属标记、与仓库一致的依赖锁及安装文件哈希。这些检查防止误配置或预置链接目标，不声称能对抗已经控制同一主机账户的攻击者。`install` 不启动 VM；`start` 不自动运行任务；`pull` 单独下载固定 Go 镜像。脚本不安装开机启动、不删除其他 Docker 实例。不要将这些操作员命令暴露为模型可调用的任意 shell。
 
 [runner-lock.json](../../deploy/agent/runner-lock.json) 固定 Colima 0.10.3、Lima 2.2.1、Docker CLI 29.9.3、Ubuntu 24.04 Colima-core 0.10.4 镜像 SHA512 和 Go 1.26.10-bookworm 的 Linux arm64 manifest digest。Colima/Lima 的摘要来自官方发布资产；Docker CLI 的 SHA256 是从官方 HTTPS 首次下载后记录的固定值，没有声称存在独立签名或上游校验清单。Go image digest 是官方 registry 返回并独立计算核对的 manifest 身份。安装时会重新校验下载，记录 `bin`、`share` 与配置的文件哈希；后续命令在执行前校验。Colima 正常启动会重写自身配置，成功后记录新的可信配置哈希。此记录不是防御已控制同一用户账户的攻击者的签名机制。
 
