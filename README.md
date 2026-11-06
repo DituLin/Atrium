@@ -82,7 +82,7 @@ SQLite、索引、原件缓冲及缓存位于本机磁盘，SQLite 不放在 SMB
 
 任务中心已增加[阶段与推进判断](docs/agent/task-assessment.md)；[结构化 Atrium 来源](docs/agent/atrium-context.md)保留权限、覆盖和时效证据。[隔离研发测试](docs/agent/development-testing.md)已接入后台任务：真实 Codex 合成补丁完成 VM 基线失败、候选通过、报告绑定人工交付，并通过进程强杀恢复；仍限明确登记的离线 Go 文件，不自动应用到原仓库。 已增加[VM 登录恢复与状态监测](docs/agent/isolated-runner.md)，以独立监督进程恢复已安装环境，保留启动中断的人工核对边界。
 
-模型资料分享默认先进入 Outbox；外部发送与发布尚未实现。真实 Core 授权、模型账号可用性和长期运行验收分别记录，不能把代码或合成测试通过等同于完整自主管家交付。使用 `make build-agent` 构建，配置与证据见该服务文档。
+已通过新建 90 天受限身份接入用户授权的 Core 上下文，保留部分覆盖和未授权区块状态；真实后台与重启证据见[验收记录](docs/agent/acceptance.md)。模型资料分享默认先进入 Outbox；外部发送与发布尚未实现。真实 Core 授权、模型账号可用性和长期运行验收分别记录，不能把代码或合成测试通过等同于完整自主管家交付。使用 `make build-agent` 构建，配置与证据见该服务文档。
 
 ## 开发快速开始
 

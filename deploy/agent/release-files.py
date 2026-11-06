@@ -49,6 +49,7 @@ FILES = (
     'docs/agent/acceptance.md', 'docs/agent/acceptance.en.md',
     'docs/research/2026-11-06-agent-ecosystem.md', 'docs/research/2026-11-06-agent-ecosystem.en.md',
     'docs/plans/2026-11-06-atrium-agent.md',
+    'docs/plans/2026-11-07-agent-project-access.md',
     'scripts/agent/backup.py', 'scripts/agent/doctor.py', 'scripts/agent/e2e.py',
     'scripts/agent/development-runner-e2e.py', 'scripts/agent/runner-canary.py',
     'scripts/agent/public-monitor-e2e.py',

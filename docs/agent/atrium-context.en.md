@@ -2,7 +2,7 @@
 
 [中文](atrium-context.md)
 
-`internal/agentcontext/atrium*.go` provides a deterministic, pure Go mapper with no I/O. It processes structured Home MCP responses that the caller is already authorized to read, preserving sourced facts and coverage. It does not call MCP, read configuration or credentials, grant permissions, or turn material into personal tasks. This page describes the mapper and synthetic validation; it does not claim that real household material is connected or authorized. Runtime activation, authorization scope, and background verification remain deployment concerns.
+`internal/agentcontext/atrium*.go` provides a deterministic, pure Go mapper with no I/O. It processes structured Home MCP responses that the caller is already authorized to read, preserving sourced facts and coverage. It does not call MCP, read configuration or credentials, grant permissions, or turn material into personal tasks. This page describes mapper and runtime boundaries. Actual authorization and deployment status appear below and in the [acceptance record](acceptance.en.md). The mapper itself grants no read permission.
 
 ## Current runtime integration status
 
@@ -10,7 +10,7 @@ The code is integrated through `agentruntime/atrium_context.go` using six reserv
 
 The runtime stores source observation/receipt/expiry times, coverage, and NAS/screen status timestamps. It does not persist raw cursors or query references. Facts enter the context ledger without automatically creating model-planning tasks. The source-metadata overview returns at most 128 rows. TTL expiry does not delete historical facts: the dashboard identifies expired evidence, and Claim's freshness checks prevent tasks bound to expired sources from obtaining execution authority.
 
-The main implementation flow has reported successful synthetic TLS → MCP → ledger regressions covering Home success with independent family 403 failure, instruction-like names remaining facts, array reordering preserving generation while updating pointers, and disabled sources retaining history. The mapper's own synthetic race tests and vet checks also passed. **These describe implementation and synthetic-test status. Deployment verification for this stage remains pending in the main flow; they do not establish authorization or connection to a real Core.**
+The main implementation flow has reported successful synthetic TLS → MCP → ledger regressions covering Home success with independent family 403 failure, instruction-like names remaining facts, array reordering preserving generation while updating pointers, and disabled sources retaining history. The mapper's own synthetic race tests and vet checks also passed. On 2026-11-07 the user explicitly approved a 90-day `home.read`, `family.read`, `archive.read` identity scoped to the current household and existing members. Real temporary-service TLS/MCP reads, permission denials and restart deduplication passed. Archive search retains partial coverage; unauthorized sections remain unavailable. Production background status, initial failures and subsequent recovery are recorded separately in the [acceptance record](acceptance.en.md), not inferred from synthetic tests. Authorization does not include external model processing of private material.
 
 ## Interface
 

@@ -83,5 +83,27 @@
   "continuing_goal_state": "active",
   "model_calls": 0,
   "approvals": 0,
-  "scope": "Public package metadata only; byte hashes do not establish a semantic upgrade, compatibility or security. No source content executed; no updates installed."
+  "scope": "Public package metadata only; byte hashes do not establish a semantic upgrade, compatibility or security. No source content executed; no updates installed.",
+  "production": {
+    "release_commit": "b146f437237cbcfec814b1cf64a3306892e9bf93",
+    "manifest_verified": true,
+    "public_monitor_count": 1,
+    "interval_seconds": 21600,
+    "initial_cycle": "accepted",
+    "source_and_report_artifact_hashes_verified": true,
+    "goal_state": "active",
+    "restart_preserved_monitor_cycle_and_due_time": true,
+    "restart_task_counts_unchanged": true,
+    "tasks": 22,
+    "runs": 24,
+    "pending_decisions": 1,
+    "model_attempts": 0,
+    "runner_environment": "ready",
+    "runner_login_service_release": "56b01f81f52b235c280040bef91dea94965c2c28",
+    "consistent_backup_files": 17,
+    "observation_samples": 130,
+    "sampled_coverage_ms": 7021477,
+    "full_24h_verified": false,
+    "limits": "Independent runner login service kept its previously verified release; its code did not change. Sampled coverage is not continuous uptime."
+  }
 }
