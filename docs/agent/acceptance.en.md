@@ -2,7 +2,7 @@
 
 [中文](acceptance.md) | English
 
-Date: 2026-11-06. This record separates implemented behavior, live verification and outstanding work. Short tests are not a long-running reliability guarantee. Public fixtures are synthetic; private configuration and artifacts are outside the repository.
+Started: 2026-11-06; deployment record updated through 2026-11-07. This record separates implemented behavior, live verification and outstanding work. Short tests are not a long-running reliability guarantee. Public fixtures are synthetic; private configuration and artifacts are outside the repository.
 
 | Module | Verified | Limits or outstanding work |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ Date: 2026-11-06. This record separates implemented behavior, live verification 
 | Codex | Live synthetic call using an already authorized CLI; plan→dependent subtasks→draft→human gate→local delivery succeeded | Approvals were simulated by the synthetic test script; no real household material was sent. Hard token quota unverified; cost unknown |
 | Superagent | Pinned safety SDK, protocol, rejection and missing-key tests | Service key unavailable; cloud guard not validated or counted as active protection |
 | Research/browser | Official MCP document fetched over HTTPS; Pi GitHub page read; real Chrome isolated rendering passed | Exact-host/public-address restrictions, page scripts disabled; no personal authenticated sessions or arbitrary interactions |
+| Repository inspection | Fixed read-only Git command and tests passed | In the actual LaunchAgent, the Documents project blocks at getcwd/open while terminal execution succeeds. Background path disabled pending system-access confirmation; not counted as live deployment success |
 | Documents | Synthetic DOCX/XLSX/CSV and actual native PDF helper passed; host project guide extraction succeeded | PDF needs native helper installation; uncertainty preserved; not every Office/PDF variant is covered |
 | Console | Real desktop/mobile browser, lock race, approval, downloads and history checks passed | Loopback only; no remote multi-user authorization system |
 | Background service | Separate macOS LaunchAgent started; real local tasks succeeded; history survived restart | No 24-hour or longer observation yet; Linux template not deployed in this run |
@@ -34,3 +35,11 @@ python3 scripts/agent/dashboard-smoke.py \
 For the optional live-model loop, append `--model-adapter /path/to/release/adapters/agent/run-codex.mjs --model-env /path/to/private/model-env.json --node /path/to/node` to `e2e.py`. It submits only built-in fictional material and explicitly simulates consent, without approving production Outbox entries. Run browser and full Go regression sequentially to avoid load-induced timeout noise.
 
 Tests cannot replace user authorization. Household reads, new data recipients, external sending and publishing require applicable authorization and separate live acceptance. Next: authorize household identity, enable proactive planning within approved data scopes, observe background recovery/resource use, then add controlled external executors incrementally.
+
+## Fixed-version deployment record
+
+A standalone package was built from clean commit `df1ec8b979ea1f95df4ef5d3a2cc11a41028e4a5` and deployed, with locked dependencies freshly installed and every manifest hash checked. It includes the native PDF helper, libraries and licenses. The actual helper extracted 24 evidence segments from the synthetic PDF with status `parsed`. LaunchAgent now uses schema 2. A stable restart preserved nine tasks, twelve runs and one pending approval; production model attempts remain zero. Counts include earlier Core authentication failures and the cancelled repository-access check, not universal task success.
+
+Post-release guide extraction, official MCP document retrieval and artifact hashes passed. Actual online backup and restore into a separate new directory preserved history without credentials; a separate consistent schema-2 backup followed upgrade. Approval-gated plan discovery is enabled; Core perception and the blocked project path remain disabled. Full Go regression, Agent race tests, 37 adapter tests, 20 Python tests, seven release-boundary tests and actual browser-console checks passed. The latest live synthetic Codex loop completed six tasks/six runs, including four model-workflow tasks, three simulated approvals and verified artifacts throughout.
+
+Operational note: bootstrap immediately after bootout once returned launchd error 5. Retrying after confirming service removal succeeded. Preserve configuration and consistent backups, wait for old process exit and check readiness; successful registration alone is not service acceptance.
