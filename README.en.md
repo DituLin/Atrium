@@ -78,7 +78,7 @@ SQLite, indexes, original buffers and caches reside on the local disk; SQLite is
 
 A separate [Atrium Agent service](docs/agent/README.en.md) adds a private task ledger, L1–L5 policy, dependency graphs and parallel workers, Inbox/Outbox, authenticated console, artifact verification, retries and recovery. It reuses existing MCP and document parsers, generates plans/drafts through bounded Pi/Codex adapters, and reads explicitly allowed public web sources.
 
-[Public evidence research](docs/agent/public-research.en.md) passed real Codex planning, parallel analyses, field verification, simulated human-reviewed local delivery and scheduled follow-up in an isolated service. Goals, research runs and tasks persist separately with bounded revisions. Production deployment is tracked in the acceptance record; model recommendations remain unverified.
+[Public evidence research](docs/agent/public-research.en.md) passed real Codex planning, parallel analyses, field verification, simulated human-reviewed local delivery and scheduled follow-up in an isolated service. Goals, research runs and tasks persist separately with bounded revisions. Fixed release `c15ff64` is deployed, with the production plan awaiting Outbox consent; model recommendations remain unverified.
 
 [Public-source monitoring](docs/agent/public-monitoring.en.md) adds durable cycles for explicitly configured goals, parallel evidence collection, complete-response and artifact verification, local change reports and scheduled follow-up. Repeated failures request human intervention. Source changes do not establish a validated upgrade and do not trigger installation or publication.
 

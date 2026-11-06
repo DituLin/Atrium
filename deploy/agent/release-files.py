@@ -43,6 +43,7 @@ FILES = (
     'docs/agent/evidence/runner-lifecycle-2026-11-07.json',
     'docs/agent/evidence/public-monitor-live-2026-11-07.json',
     'docs/agent/evidence/public-research-live-2026-11-07.json',
+    'docs/agent/evidence/public-research-production-2026-11-07.json',
     'docs/agent/evidence/project-scope-prototype-2026-11-07.json',
     'docs/agent/evidence/core-readonly-2026-11-07.json',
     'docs/agent/observability.md', 'docs/agent/observability.en.md',

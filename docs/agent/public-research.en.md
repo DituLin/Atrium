@@ -2,7 +2,7 @@
 
 [中文](public-research.md) | English
 
-This capability is undergoing integration acceptance on the current branch; the existing `b146f43` production release does not include it. See the [acceptance record](acceptance.en.md) for actual delivery status. It associates an explicit research objective with [public-source monitoring](public-monitoring.en.md), retaining separate planning, analysis, verification, revision and human-reviewed local delivery states. Finishing a planning task does not mean the objective has been delivered.
+This capability is deployed in fixed release `c15ff64`. The production research plan awaits Outbox consent for model disclosure; no production model calls have run. See the [acceptance record](acceptance.en.md) for actual delivery status. It associates an explicit research objective with [public-source monitoring](public-monitoring.en.md), retaining separate planning, analysis, verification, revision and human-reviewed local delivery states. Finishing a planning task does not mean the objective has been delivered.
 
 ## Configuration and data scope
 
@@ -21,7 +21,7 @@ Add `public_research_goals` alongside an existing `public_monitors` configuratio
 }
 ```
 
-`monitor_id` must identify an existing monitor with one or two explicitly public sources; at most 16 goals may be configured. Each run consumes complete original JSON artifacts from an accepted cycle, totaling at most 16 KiB. Name and version must be strings; absent or nonstring license and Node requirements remain unknown. A complete model prompt exceeding 32 KiB stops instead of silently truncating evidence.
+`monitor_id` must identify an existing monitor with one or two explicitly public sources; at most 16 goals may be configured. Each run consumes complete original JSON artifacts from an accepted cycle, totaling at most 16 KiB. Name and version must be strings; absent or nonstring license and Node requirements remain unknown. A runtime research prompt exceeding 32 KiB stops instead of silently truncating evidence. The adapter adds fixed instructions and context, so this is not a byte limit for the entire provider request.
 
 Objectives, titles and sources must be suitable for disclosure to the configured model. A request includes only this objective and selected public evidence, without household context, private document/project registry names or other sources. Model environment, recipient and `model_data_policy` reuse the [adapter configuration](../../adapters/agent/README.en.md). By default each model task enters Outbox separately; approving a plan does not authorize later disclosures.
 
