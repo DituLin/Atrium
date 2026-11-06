@@ -76,5 +76,26 @@
     "original_backup_unchanged": true,
     "engine_started_on_backup_copy": false,
     "independent_review": "passed"
+  },
+  "fixed_release_deployment": {
+    "commit": "6d4e2740481e265e657d577881d050236679be8b",
+    "manifest_verified": true,
+    "task_profiles": 11,
+    "source_status_count": 1,
+    "postrelease_guide": "succeeded",
+    "artifact_hashes_verified": true,
+    "restart_preserved": true,
+    "tasks": 17,
+    "runs": 19,
+    "explicit_context_items": 3,
+    "pending": 1,
+    "model_attempts": 0,
+    "observations": 49,
+    "instances": 6,
+    "discontinuities": 5,
+    "sampled_coverage_ms": 2580141,
+    "storage_complete": true,
+    "development_registry_empty": true,
+    "household_access_disabled": true
   }
 }
