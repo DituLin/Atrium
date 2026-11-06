@@ -112,3 +112,9 @@ Full Go regression, affected race/vet checks, 16 controller tests, 14 bootstrap 
 ### Fixed-package content regression
 
 Upgrade readiness for package `ef3ffd4` found that the release allowlist omitted new runner files. The service exited during configuration validation before executing tasks. It was rolled back to `6d4e274`, preserving 17 tasks, 19 runs and one pending review, with zero production model attempts. The allowlist now includes the runner and dependencies, related bilingual guides and evidence. A new regression executes entry points and sibling imports from the actual exported directory and checks every public Agent guide/evidence file. It reproduced the missing-file failure before all eight release tests passed; corrected deployment is recorded separately.
+
+### Corrected isolated-runner release deployment
+
+Fixed commit `fed7910e7723d7ae7293ece07948b342a5f244d4` passed complete package inventory verification, exact-package startup with an empty temporary ledger and migration-only validation on a private copy of the previous backup. All 11 existing tables remained unchanged; the backup copy never started Engine. The corrected package then upgraded the actual LaunchAgent successfully, configuring fixed runner paths while leaving development-source registration empty.
+
+A real post-release guide task, artifact hashes, task assessment and current-policy execution evidence passed. Restart retained 18 tasks, 20 runs, three explicit context items and one pending review, with zero production model attempts and no active runner jobs. The report recorded 73 observations across nine process instances, eight discontinuities and 3,840,822 ms of sampled coverage (about 64 minutes); this is not continuous or 24-hour acceptance. Consistent private backups were saved before and after deployment. Household access and private-source disclosure were not expanded. VM login startup and broader real-task authorization remain separate work.

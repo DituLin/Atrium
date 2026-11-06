@@ -65,5 +65,30 @@
     "exported_entrypoint_and_sibling_imports_test": "passed",
     "all_public_agent_guides_and_evidence_exported": "passed",
     "release_boundary_tests_after_fix": 8
+  },
+  "corrected_fixed_release": {
+    "commit": "fed7910e7723d7ae7293ece07948b342a5f244d4",
+    "manifest_verified": true,
+    "exact_package_empty_ledger_preflight": "passed",
+    "old_private_backup_copy_migration_only": "passed",
+    "existing_tables_preserved": 11,
+    "resident_upgrade": "passed",
+    "postrelease_guide": "succeeded",
+    "artifact_hashes_verified": true,
+    "restart_preserved": true,
+    "tasks": 18,
+    "runs": 20,
+    "context_items": 3,
+    "pending": 1,
+    "model_attempts": 0,
+    "task_profiles": 12,
+    "runner_paths_configured": true,
+    "development_registry_empty": true,
+    "active_runner_jobs": 0,
+    "observations": 73,
+    "instances": 9,
+    "discontinuities": 8,
+    "sampled_coverage_ms": 3840822,
+    "storage_complete": true
   }
 }
