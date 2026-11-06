@@ -51,7 +51,12 @@ func approvalPayload(ctx context.Context, tx *sql.Tx, t Task, destination string
 		}
 		dependencies = append(dependencies, evidence)
 	}
+	research, researchErr := researchApprovalContext(ctx, tx, t)
+	if researchErr != nil {
+		return nil, false, researchErr
+	}
 	payload := struct {
+		Research          *researchApproval    `json:"research,omitempty"`
 		Kind              string               `json:"kind"`
 		Destination       string               `json:"destination,omitempty"`
 		Input             json.RawMessage      `json:"input"`
@@ -59,7 +64,7 @@ func approvalPayload(ctx context.Context, tx *sql.Tx, t Task, destination string
 		RequireApproval   bool                 `json:"require_approval,omitempty"`
 		ContextSource     string               `json:"context_source,omitempty"`
 		ContextGeneration int64                `json:"context_generation,omitempty"`
-	}{Kind: t.Kind, Destination: destination, Input: t.Input, Dependencies: dependencies, RequireApproval: t.RequireApproval, ContextSource: t.ContextSource, ContextGeneration: t.ContextGeneration}
+	}{Research: research, Kind: t.Kind, Destination: destination, Input: t.Input, Dependencies: dependencies, RequireApproval: t.RequireApproval, ContextSource: t.ContextSource, ContextGeneration: t.ContextGeneration}
 	raw, e := json.Marshal(payload)
 	if e != nil {
 		return nil, false, ErrInvalid

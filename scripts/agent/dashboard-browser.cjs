@@ -598,6 +598,53 @@ const fs = require("node:fs");
   await page.getByText(/无法获取持续目标/).waitFor();
   if(await page.locator(".monitor-card").count()) throw Error("previous-session monitor cache survived reconnect");
   await page.locator("#lock-mobile").click();await page.unroute("**/api/public-monitors**");
+  // Presentation fixtures only; real goal transitions and consent are tested by
+  // the API/runtime suites and the separate live public research acceptance.
+  const researchFixture={goals:[{id:"synthetic-research",title:"Synthetic research <img src=x>",objective:"Compare public package evidence",monitor_id:"synthetic-monitor",state:"active",generation:1},{id:"older-research",title:"Older research",objective:"Historical goal",monitor_id:"synthetic-monitor",state:"paused",generation:2,last_delivered_run_id:"outside-page"}],runs:[{id:"synthetic-run",goal_id:"synthetic-research",state:"awaiting_review",phase:"delivery",repair_round:1,created_at:"2026-01-01T00:00:00Z",validation_task_id:"synthetic-verification",delivery_task_id:"synthetic-delivery"}],next_cursor:"older-cursor"};
+  await page.route("**/api/research-goals**",async route=>{
+    if(route.request().method()==="POST") {
+      const input=route.request().postDataJSON();
+      if(input.generation!==researchFixture.goals[0].generation) throw Error("research generation omitted");
+      researchFixture.goals[0].generation++;
+      researchFixture.goals[0].state=route.request().url().endsWith("/pause")?"paused":"active";
+      return route.fulfill({status:200,contentType:"application/json",body:'{"ok":true}'});
+    }
+    await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(researchFixture)});
+  });
+  await page.locator("#token").fill(token);await page.getByRole("button",{name:"连接 →",exact:true}).click();await page.locator("#workspace").waitFor({state:"visible"});
+  await page.locator("[data-view=monitors]").click();
+  const researchCard=page.locator('[data-research-goal-id="synthetic-research"]');
+  await researchCard.waitFor();
+  if(await researchCard.locator("img").count()) throw Error("research title interpreted as HTML");
+  if(!(await researchCard.innerText()).includes("修订 1/2") || !(await researchCard.innerText()).includes("待交付确认")) throw Error("research phase missing");
+  if(!(await page.locator('[data-research-goal-id="older-research"]').innerText()).includes("当前分页")) throw Error("research pagination misreported as never run");
+  await researchCard.getByRole("button",{name:"暂停",exact:true}).click();
+  await researchCard.getByRole("button",{name:"恢复",exact:true}).waitFor();
+  await researchCard.getByRole("button",{name:"恢复",exact:true}).click();
+  await researchCard.getByRole("button",{name:"暂停",exact:true}).waitFor();
+  await page.evaluate(()=>showApproval({id:"synthetic-public-consent",task_id:"synthetic-plan",title:"Synthetic public disclosure",status:"pending",expires_at:"2099-01-01T00:00:00Z",digest:"synthetic-digest",payload:{kind:"public.research.plan",destination:"Synthetic model recipient",research:{goal:{objective:"Synthetic exact public objective"}},dependencies:[]}}));
+  if(!(await page.locator("#detail-body").innerText()).includes("Synthetic exact public objective")) throw Error("research objective hidden from approval");
+  if(!(await page.locator("#detail-body").innerText()).includes("公开证据模型共享")) throw Error("research model disclosure not explicit");
+  await page.evaluate(()=>document.getElementById("detail-dialog").close());
+  for(const width of [1440,390]) {
+    await page.setViewportSize({width,height:1000});
+    if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)) throw Error("research horizontal overflow");
+    if(process.env.ATRIUM_SCREENSHOTS) await page.screenshot({path:process.env.ATRIUM_SCREENSHOTS+`/research-${width}.png`,fullPage:true,animations:"disabled"});
+  }
+  await page.unroute("**/api/research-goals**");
+  let releaseResearch,requestedResearch;
+  const researchHeld=new Promise(resolve=>{releaseResearch=resolve;});
+  const researchStarted=new Promise(resolve=>{requestedResearch=resolve;});
+  await page.route("**/api/research-goals**",async route=>{requestedResearch();await researchHeld;await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(researchFixture)});});
+  await page.getByRole("button",{name:"↻ 刷新",exact:true}).click();await researchStarted;
+  await page.locator("#lock-mobile").click();releaseResearch();await page.waitForTimeout(250);
+  if(await page.locator("#content").textContent()) throw Error("late research response repopulated locked console");
+  await page.unroute("**/api/research-goals**");
+  await page.route("**/api/research-goals**",route=>route.fulfill({status:503,contentType:"application/json",body:'{"error":"synthetic_unavailable"}'}));
+  await page.locator("#token").fill(token);await page.getByRole("button",{name:"连接 →",exact:true}).click();await page.locator("#workspace").waitFor({state:"visible"});
+  await page.getByText(/无法获取研究目标/).waitFor();
+  if(await page.locator("[data-research-goal-id]").count()) throw Error("research cache survived reconnect");
+  await page.locator("#lock-mobile").click();await page.unroute("**/api/research-goals**");
   if (errors.length) throw Error(JSON.stringify(errors));
   console.log(
     JSON.stringify({
@@ -605,6 +652,10 @@ const fs = require("node:fs");
       publicMonitorsPresentationAndGeneration: true,
       publicMonitorsLockRace: true,
       publicMonitorsMobile: true,
+      researchPresentationAndGeneration: true,
+      researchLockRaceAndPagination: true,
+      researchDesktopAndMobile: true,
+      researchDisclosurePresentation: true,
       desktop: true,
       mobile: true,
       horizontalOverflow: false,

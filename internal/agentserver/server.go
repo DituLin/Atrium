@@ -127,6 +127,10 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/api/research-goals":
+		s.researchGoals(w, r)
+	case r.Method == "POST" && len(parts) == 4 && parts[1] == "research-goals" && (parts[3] == "pause" || parts[3] == "resume"):
+		s.controlResearchGoal(w, r, parts[2], parts[3])
 	case r.Method == "GET" && r.URL.Path == "/api/public-monitors":
 		if len(r.URL.RawQuery) > 1024 {
 			problem(w, 400, "invalid_request")
@@ -287,7 +291,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &spec) {
 			return
 		}
-		if spec.Kind == "public.monitor.fetch" || spec.Kind == "public.monitor.report" {
+		if spec.Kind == "public.monitor.fetch" || spec.Kind == "public.monitor.report" || strings.HasPrefix(spec.Kind, "public.research.") {
 			problem(w, 400, "invalid_request")
 			return
 		}

@@ -802,6 +802,24 @@ func prunePublicCycles(ctx context.Context, tx *sql.Tx) error {
 		protected[m.CurrentCycleID] = true
 		protected[m.LastAcceptedCycleID] = true
 	}
+	researchRows, researchErr := tx.QueryContext(ctx, `SELECT DISTINCT monitor_cycle_id FROM agent_research_runs`)
+	if researchErr != nil {
+		return researchErr
+	}
+	for researchRows.Next() {
+		var id string
+		if researchErr = researchRows.Scan(&id); researchErr != nil {
+			researchRows.Close()
+			return researchErr
+		}
+		protected[id] = true
+	}
+	researchErr = researchRows.Err()
+	researchRows.Close()
+	if researchErr != nil {
+		return researchErr
+	}
+
 	all, e := readPublicCycles(ctx, tx, `SELECT body FROM agent_public_monitor_cycles ORDER BY id DESC`)
 	if e != nil {
 		return e

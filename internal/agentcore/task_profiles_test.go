@@ -73,7 +73,7 @@ func TestTaskProfileLowRequestedLevelRejectsNewButPreservesLegacyReplay(t *testi
 
 func TestTaskProfilesAreDetachedAndKnownKindsNeverDefaultL5(t *testing.T) {
 	profiles := TaskProfiles()
-	require.Len(t, profiles, 14)
+	require.Len(t, profiles, 18)
 	for _, profile := range profiles {
 		require.Less(t, profile.DefaultLevel, 5)
 		require.NotEmpty(t, profile.Scope)

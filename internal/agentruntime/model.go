@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/DituLin/Atrium/internal/agentcore"
 )
@@ -55,6 +56,26 @@ func modelEnv(path string) ([]string, error) {
 	return env, nil
 }
 func (t *Tools) model(ctx context.Context, mode, prompt string) (ModelOutput, error) {
+	sources := []string{}
+	for id := range t.Config.DocumentSources {
+		sources = append(sources, id)
+	}
+	sort.Strings(sources)
+	return t.modelWithContext(ctx, mode, prompt, map[string]any{"capabilities": t.Config.Capabilities(), "task_profiles": agentcore.TaskProfiles(), "document_sources": sources, "development_sources": t.Config.developmentIDs(), "research_hosts": t.Config.ResearchHosts})
+}
+
+const publicResearchContextVersion = "public-research-context-v1"
+
+// Only explicit public evidence supplied by the bound research task enters this
+// request. Do not append the daemon's private document/project registry labels.
+func (t *Tools) modelPublicResearch(ctx context.Context, prompt string) (ModelOutput, error) {
+	if prompt == "" || len(prompt) > 32768 || !utf8.ValidString(prompt) {
+		return ModelOutput{}, errors.New("public_research_prompt_invalid")
+	}
+	return t.modelWithContext(ctx, "draft", prompt, map[string]any{"profile": "package-metadata-v1", "schema": 1})
+}
+
+func (t *Tools) modelWithContext(ctx context.Context, mode, prompt string, modelContext map[string]any) (ModelOutput, error) {
 	var out ModelOutput
 	if t.Config.ModelFingerprint != "" {
 		fingerprint, err := t.Config.modelFingerprint()
@@ -69,12 +90,7 @@ func (t *Tools) model(ctx context.Context, mode, prompt string) (ModelOutput, er
 	if err != nil {
 		return out, err
 	}
-	sources := []string{}
-	for id := range t.Config.DocumentSources {
-		sources = append(sources, id)
-	}
-	sort.Strings(sources)
-	request, _ := json.Marshal(map[string]any{"mode": mode, "prompt": prompt, "context": map[string]any{"capabilities": t.Config.Capabilities(), "task_profiles": agentcore.TaskProfiles(), "document_sources": sources, "development_sources": t.Config.developmentIDs(), "research_hosts": t.Config.ResearchHosts}})
+	request, _ := json.Marshal(map[string]any{"mode": mode, "prompt": prompt, "context": modelContext})
 	raw, err := runBounded(ctx, t.Config.NodePath, []string{t.Config.AdapterPath}, t.Config.DataDir, env, request)
 	if err != nil {
 		return out, err

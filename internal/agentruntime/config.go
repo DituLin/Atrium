@@ -21,6 +21,7 @@ type Source struct {
 	PlanUnstructured bool   `json:"plan_unstructured,omitempty"`
 }
 type Config struct {
+	PublicResearchGoals  []agentcore.ResearchGoalSpec  `json:"public_research_goals,omitempty"`
 	PublicMonitors       []agentcore.PublicMonitorSpec `json:"public_monitors,omitempty"`
 	RunnerRoot           string                        `json:"runner_root,omitempty"`
 	RunnerPythonPath     string                        `json:"runner_python_path,omitempty"`
@@ -133,6 +134,9 @@ func (c *Config) Validate() error {
 	if err := c.validatePublicMonitors(); err != nil {
 		return err
 	}
+	if err := c.validateResearchGoals(); err != nil {
+		return err
+	}
 	if err := c.validateDevelopmentSources(); err != nil {
 		return err
 	}
@@ -183,6 +187,10 @@ func (c Config) Capabilities() []agentcore.Capability {
 	}{c.DocumentSources, c.NativeParserPath})
 	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
+		{Name: "public.research.plan", PolicyRef: c.researchGoalFingerprint(), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 2, Available: model && len(c.PublicResearchGoals) > 0},
+		{Name: "public.research.analyze", PolicyRef: c.researchGoalFingerprint(), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.PublicResearchGoals) > 0},
+		{Name: "public.research.synthesize", PolicyRef: c.researchGoalFingerprint(), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.PublicResearchGoals) > 0},
+		{Name: "public.research.verify", PolicyRef: c.researchGoalFingerprint(), Risk: "local", MaxLevel: 3, Available: len(c.PublicResearchGoals) > 0},
 		{Name: "public.monitor.fetch", PolicyRef: digest(networkPolicy + ":" + c.publicMonitorFingerprint()), Destination: networkDestination, Risk: "read", MaxLevel: 1, Available: len(c.PublicMonitors) > 0},
 		{Name: "public.monitor.report", PolicyRef: c.publicMonitorFingerprint(), Risk: "local", MaxLevel: 3, Available: len(c.PublicMonitors) > 0},
 		{Name: "development.test", PolicyRef: digest(c.RunnerFingerprint + ":" + c.developmentFingerprint()), Risk: "local", MaxLevel: 3, Available: c.runnerConfigured()},

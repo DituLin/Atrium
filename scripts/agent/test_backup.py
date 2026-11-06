@@ -1,4 +1,5 @@
 import importlib.util
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -100,7 +101,7 @@ class BackupTests(unittest.TestCase):
         fetch_data = {'schema': 1, 'monitor_id': monitor_id, 'generation': 7, 'cycle_id': cycle_id, 'source_id': source_id, 'requested_url': source_url, 'final_url': source_url, 'source_sha256': artifacts[0]['sha256'], 'source_bytes': len(content), 'retrieved_at': stamp, 'truncated': False}
         monitor = {'id': monitor_id, 'title': 'Synthetic backup fixture', 'sources': [{'id': source_id, 'url': source_url}], 'interval_seconds': 21600, 'priority': 40, 'generation': 7, 'revision': 'a' * 64, 'state': 'retired' if retired else 'active', 'last_accepted_cycle_id': cycle_id, 'next_due_at': next_due, 'consecutive_failures': 0, 'baseline': {source_id: evidence}, 'created_at': stamp, 'updated_at': stamp}
         cycle = {'id': cycle_id, 'monitor_id': monitor_id, 'generation': 7, 'revision': monitor['revision'], 'state': 'accepted', 'tasks': {source_id: fetch_id}, 'report_task_id': report_id, 'previous': {}, 'accepted': {source_id: evidence}, 'report_artifact': artifacts[1], 'classification': 'initial', 'created_at': stamp, 'finished_at': stamp}
-        with sqlite3.connect(state / 'agent.db') as db:
+        with closing(sqlite3.connect(state / 'agent.db')) as db, db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS agent_public_monitors(id TEXT PRIMARY KEY,body TEXT NOT NULL CHECK(json_valid(body)));
                 CREATE TABLE IF NOT EXISTS agent_public_monitor_cycles(id TEXT PRIMARY KEY,monitor_id TEXT NOT NULL REFERENCES agent_public_monitors(id),state TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)));
@@ -125,17 +126,17 @@ class BackupTests(unittest.TestCase):
         return monitor, cycle, artifacts
 
     def test_public_monitor_baseline_schedule_bindings_and_artifacts_round_trip(self):
-        with sqlite3.connect(self.state / 'agent.db') as db:
+        with closing(sqlite3.connect(self.state / 'agent.db')) as db, db:
             db.execute('UPDATE agent_meta SET version=3')
         monitor, cycle, artifacts = self.seed_public_monitor_history(self.state)
         tables = ('agent_public_monitors', 'agent_public_monitor_cycles', 'agent_public_monitor_tasks', 'agent_tasks', 'agent_runs')
-        with sqlite3.connect(self.state / 'agent.db') as db:
+        with closing(sqlite3.connect(self.state / 'agent.db')) as db, db:
             expected = {table: db.execute('SELECT * FROM ' + table + ' ORDER BY 1,2').fetchall() for table in tables}
         original_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.state / 'artifacts').iterdir()}
         self.tool.backup_state(self.state, self.out)
         self.tool.restore_state(self.out, self.restored)
         for root in (self.state, self.out, self.restored):
-            with sqlite3.connect(root / 'agent.db') as db:
+            with closing(sqlite3.connect(root / 'agent.db')) as db, db:
                 self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
                 self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
                 for table in tables:
@@ -149,6 +150,82 @@ class BackupTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((root / 'artifacts' / name).read_bytes()).hexdigest(), digest)
         self.assertEqual(len(artifacts), 2)
         self.assertEqual((self.state / 'artifacts' / (self.digest + '.txt')).read_bytes(), self.content)
+
+    def seed_research_history(self, state, monitor, cycle, retired=False):
+        """Synthetic retained failure, not a claim that a model ran or verified it."""
+        stamp = '2026-01-02T03:04:05Z'
+        goal_id, run_id = 'synthetic-backup-research', '00000000000000000000000008'
+        raw = json.dumps({'schema': 1, 'steps': [
+            {'id': 'analysis', 'kind': 'analyze', 'source_id': 'fixture', 'focus': 'Synthetic scope', 'dependencies': []},
+            {'id': 'summary', 'kind': 'synthesize', 'focus': 'Synthetic comparison', 'dependencies': ['analysis']}
+        ]}, separators=(',', ':')).encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        path = state / 'artifacts' / (digest + '.txt')
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        artifact = {'path': path.name, 'sha256': digest, 'bytes': len(raw), 'media_type': 'application/json'}
+        task_id = 'synthetic-research-plan'
+        binding = {'task_id': task_id, 'run_id': run_id, 'slot': 'plan', 'round': 0}
+        goal = {'id': goal_id, 'title': 'Synthetic retained research', 'monitor_id': monitor['id'],
+                'objective': 'Preserve synthetic failure history without model execution', 'profile': 'package-metadata-v1',
+                'priority': 40, 'generation': 3, 'revision': 'd' * 64, 'state': 'retired' if retired else 'needs_review',
+                'current_run_id': run_id, 'last_considered_cycle_id': cycle['id'],
+                'last_considered_evidence_digest': 'e' * 64, 'created_at': stamp, 'updated_at': stamp}
+        research_run = {'id': run_id, 'goal_id': goal_id, 'generation': 3, 'revision': goal['revision'],
+                        'monitor_id': monitor['id'], 'monitor_generation': monitor['generation'],
+                        'monitor_revision': monitor['revision'], 'monitor_cycle_id': cycle['id'],
+                        'evidence_digest': 'e' * 64, 'policy_digest': 'f' * 64,
+                        'evidence': list(cycle['accepted'].values()), 'repair_round': 0, 'state': 'failed', 'phase': 'plan',
+                        'error_code': 'model_output_invalid', 'created_at': stamp, 'finished_at': stamp, 'tasks': [binding]}
+        # A failed model attempt can retain a partial structured artifact. Recovery
+        # must preserve it and the terminal binding; it must not retry the attempt.
+        result = {'summary': 'Synthetic historical failed attempt', 'artifacts': [artifact], 'data': json.loads(raw)}
+        task = {'id': task_id, 'run_id': task_id + '-attempt', 'kind': 'public.research.plan', 'status': 'failed',
+                'title': 'Synthetic research backup fixture', 'source_key': 'public-research:' + run_id + ':plan:0',
+                'input': {'research_run_id': run_id, 'slot': 'plan', 'round': 0},
+                'dependencies': list(cycle['tasks'].values()) + [cycle['report_task_id']],
+                'priority': 40, 'category': 'research', 'level': 2, 'risk': 'model', 'attempts': 1, 'max_attempts': 1,
+                'created_at': stamp, 'updated_at': stamp, 'available_at': stamp, 'version': 3, 'result': result}
+        attempt = {'id': task['run_id'], 'task_id': task_id, 'worker': 'synthetic-fixture', 'attempt': 1,
+                   'status': 'failed', 'started_at': stamp, 'finished_at': stamp, 'result': result}
+        with closing(sqlite3.connect(state / 'agent.db')) as db, db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS agent_research_goals(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS agent_research_runs(id TEXT PRIMARY KEY,goal_id TEXT NOT NULL REFERENCES agent_research_goals(id),monitor_cycle_id TEXT NOT NULL REFERENCES agent_public_monitor_cycles(id),state TEXT NOT NULL,body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS agent_research_tasks(task_id TEXT PRIMARY KEY REFERENCES agent_tasks(id),run_id TEXT NOT NULL REFERENCES agent_research_runs(id) ON DELETE CASCADE,slot TEXT NOT NULL,round INTEGER NOT NULL,UNIQUE(run_id,slot,round));
+            ''')
+            columns = {row[1] for row in db.execute('PRAGMA table_info(agent_tasks)')}
+            if 'source_key' in columns:
+                db.execute('INSERT INTO agent_tasks(id,source_key,spec_digest,body) VALUES(?,?,?,?)', (task_id, task['source_key'], 'c' * 64, json.dumps(task)))
+            else:
+                db.execute('INSERT INTO agent_tasks(id,body) VALUES(?,?)', (task_id, json.dumps(task)))
+            db.execute('INSERT INTO agent_runs(id,body) VALUES(?,?)', (attempt['id'], json.dumps(attempt)))
+            db.execute('INSERT INTO agent_research_goals VALUES(?,?)', (goal_id, json.dumps(goal)))
+            db.execute('INSERT INTO agent_research_runs VALUES(?,?,?,?,?)', (run_id, goal_id, cycle['id'], 'failed', json.dumps(research_run)))
+            db.execute('INSERT INTO agent_research_tasks VALUES(?,?,?,?)', (task_id, run_id, 'plan', 0))
+        return goal, research_run, artifact
+
+    def test_research_failure_bindings_and_exact_artifact_bytes_round_trip(self):
+        with closing(sqlite3.connect(self.state / 'agent.db')) as db, db:
+            db.execute('UPDATE agent_meta SET version=3')
+        monitor, cycle, _ = self.seed_public_monitor_history(self.state)
+        goal, research_run, artifact = self.seed_research_history(self.state, monitor, cycle)
+        tables = ('agent_research_goals', 'agent_research_runs', 'agent_research_tasks',
+                  'agent_public_monitors', 'agent_public_monitor_cycles', 'agent_public_monitor_tasks', 'agent_tasks', 'agent_runs')
+        with closing(sqlite3.connect(self.state / 'agent.db')) as db, db:
+            expected = {table: db.execute('SELECT * FROM ' + table + ' ORDER BY 1,2').fetchall() for table in tables}
+        self.tool.backup_state(self.state, self.out)
+        self.tool.restore_state(self.out, self.restored)
+        for root in (self.out, self.restored):
+            with closing(sqlite3.connect(root / 'agent.db')) as db, db:
+                self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+                for table in tables:
+                    self.assertEqual(db.execute('SELECT * FROM ' + table + ' ORDER BY 1,2').fetchall(), expected[table])
+                self.assertEqual(json.loads(db.execute('SELECT body FROM agent_research_goals').fetchone()[0]), goal)
+                self.assertEqual(json.loads(db.execute('SELECT body FROM agent_research_runs').fetchone()[0]), research_run)
+            raw = (root / 'artifacts' / artifact['path']).read_bytes()
+            self.assertEqual(len(raw), artifact['bytes'])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), artifact['sha256'])
 
     def test_credentials_logs_and_source_paths_are_excluded(self):
         self.tool.backup_state(self.state, self.out)
@@ -371,19 +448,20 @@ class BackupTests(unittest.TestCase):
         # Seed an inactive, explicitly synthetic structured-source metadata row.
         # The live runtime leaves retired history intact; this exercises backup
         # preservation without authorizing or reading a real Core connection.
-        with sqlite3.connect(source / 'agent.db') as seed:
+        with closing(sqlite3.connect(source / 'agent.db')) as seed, seed:
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             seed.execute('INSERT INTO agent_context_sources VALUES(?,?,?,?,?,?,?)', ('synthetic-structured-history','synthetic-revision','synthetic-digest',0,1,stamp,stamp))
             seed.execute('INSERT INTO agent_context_metadata VALUES(?,?)', ('synthetic-structured-history',json.dumps({'tool':'home_get_status','availability':'unavailable','reason':'permission_denied','received_at':stamp,'coverage_complete':False,'has_more':False})))
         # Preserve a closed synthetic runner record and its durable install identity.
         # No container or runner process is started by this backup test.
-        with sqlite3.connect(source / 'agent.db') as seed:
+        with closing(sqlite3.connect(source / 'agent.db')) as seed, seed:
             owner = seed.execute('SELECT owner_id FROM agent_runner_identity WHERE id=1').fetchone()[0]
             job = {'job_id':'atrium-00000000000000000000000001','run_id':'synthetic-runner-run','task_id':'synthetic-runner-task','owner_id':owner,'request_sha256':'a'*64,'profile_digest':'b'*64,'image_digest':'c'*64,'state':'closed','reserved_at':'2026-01-01T00:00:00Z','deadline_at':'2026-01-01T00:01:00Z','finished_at':'2026-01-01T00:00:10Z','outcome':'recovered'}
             seed.execute('INSERT INTO agent_runner_jobs VALUES(?,?,?,?,?)',(job['job_id'],job['run_id'],'closed',job['deadline_at'],json.dumps(job)))
         # Seed only retired synthetic monitor history; no URL is configured or
         # requested. Live workflow acceptance is covered by its separate E2E.
         monitor_fixture, cycle_fixture, monitor_artifacts = self.seed_public_monitor_history(source, retired=True)
+        research_fixture, research_run_fixture, research_artifact = self.seed_research_history(source, monitor_fixture, cycle_fixture, retired=True)
         before = request(origin, token, '/api/snapshot')
         packaged = self.root / 'real-backup'
         manifest = self.tool.backup_state(source, packaged)
@@ -398,7 +476,7 @@ class BackupTests(unittest.TestCase):
         snapshot_db = sqlite3.connect(packaged / 'agent.db')
         restored_db = sqlite3.connect(restored / 'agent.db')
         try:
-            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs', 'agent_runner_identity', 'agent_runner_jobs', 'agent_public_monitors', 'agent_public_monitor_cycles', 'agent_public_monitor_tasks'):
+            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs', 'agent_runner_identity', 'agent_runner_jobs', 'agent_public_monitors', 'agent_public_monitor_cycles', 'agent_public_monitor_tasks', 'agent_research_goals', 'agent_research_runs', 'agent_research_tasks'):
                 saved = snapshot_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
                 self.assertTrue(saved)
                 self.assertEqual(restored_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), saved)
@@ -420,7 +498,18 @@ class BackupTests(unittest.TestCase):
         monitor_report = request('http://127.0.0.1:' + str(new_port), new_token, '/api/public-monitors')
         self.assertEqual(monitor_report['monitors'], [monitor_fixture])
         self.assertEqual(monitor_report['cycles'], [cycle_fixture])
-        for artifact in monitor_artifacts:
+        research_report = request('http://127.0.0.1:' + str(new_port), new_token, '/api/research-goals')
+        self.assertEqual(research_report['goals'], [research_fixture])
+        self.assertEqual(research_report['runs'], [research_run_fixture])
+        # Observe a complete later perception, not merely the first startup read.
+        time.sleep(5.5)
+        later = request('http://127.0.0.1:' + str(new_port), new_token, '/api/snapshot')
+        self.assertEqual(len(later['runs']), len(before['runs']))
+        research_tasks = [task for task in later['tasks'] if task['kind'].startswith('public.research.')]
+        self.assertEqual(len(research_tasks), 1)
+        self.assertEqual((research_tasks[0]['status'], research_tasks[0]['attempts']), ('failed', 1))
+        self.assertEqual(request('http://127.0.0.1:' + str(new_port), new_token, '/api/research-goals'), research_report)
+        for artifact in monitor_artifacts + [research_artifact]:
             for root in (source, packaged, restored):
                 raw = (root / 'artifacts' / artifact['path']).read_bytes()
                 self.assertEqual(len(raw), artifact['bytes'])

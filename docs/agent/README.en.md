@@ -41,6 +41,8 @@ A separate personal-context ledger records explicitly stated goals, preferences,
 
 [Public-source monitoring](public-monitoring.en.md) continuously checks explicitly configured HTTPS sources: parallel collection, artifact verification, local change reports, accepted baselines and persistent next-check times. The dashboard shows cycles and pause/resume controls; three failed cycles request intervention through existing local notifications. This flow uses no model, private material, automatic installation or publication.
 
+[Public evidence research goals](public-research.en.md) are undergoing integration acceptance on this branch: accepted monitor evidence feeds persistent model planning, parallel analyses, field verification, bounded revisions and human-reviewed local delivery. The scope is selected package metadata, with recommendations remaining unverified; it is not part of the existing `b146f43` production release.
+
 Task levels describe the host tool’s delivery scope. A separate advancement assessment explains whether work can run automatically, must wait or needs human involvement: built-in collection defaults to L1, planning to L2, drafts and patch candidates to L3, and local human-reviewed delivery to L4. No built-in tool currently defaults to L5. Levels are neither completed acceptance nor permission for sensitive effects. See [task assessment](task-assessment.en.md) for categories, current wait reasons, historical compatibility and verification gaps. External or sensitive capabilities enter Outbox, with approval bound to exact parameters, policy and expiry. Sources, model text and web pages cannot approve themselves.
 
 ## Tools and models

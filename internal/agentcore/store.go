@@ -148,6 +148,9 @@ func Open(path string, opts Options) (*Store, error) {
 	if e = ensurePublicMonitors(ctx, tx); e != nil {
 		return fail(e)
 	}
+	if e = ensureResearchGoals(ctx, tx); e != nil {
+		return fail(e)
+	}
 	if e = ensureContextMetadata(ctx, tx); e != nil {
 		return fail(e)
 	}
@@ -309,6 +312,17 @@ func (s *Store) makeApproval(ctx context.Context, tx *sql.Tx, t *Task, now time.
 	return e
 }
 func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay bool, err error) {
+	if researchKind(spec.Kind) || strings.HasPrefix(spec.SourceKey, "research:") {
+		return task, false, ErrInvalid
+	}
+	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
+		var e error
+		task, replay, e = s.enqueueTaskTx(ctx, tx, now, spec, nil)
+		return e
+	})
+	return
+}
+func (s *Store) enqueueTaskTx(ctx context.Context, tx *sql.Tx, now time.Time, spec TaskSpec, bind func(*Task) error) (task Task, replay bool, err error) {
 	spec.RequireApproval = spec.RequireApproval || generatedNetwork(spec.Kind, spec.SourceKey)
 	c, ok := s.capabilities[spec.Kind]
 	c = effectiveCapability(c, spec.RequireApproval)
@@ -342,7 +356,7 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 		}
 	}
 	digest := hash(spec)
-	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
+	err = func() error {
 		current, contextErr := contextCurrent(ctx, tx, spec.ContextSource, spec.ContextGeneration, now)
 		if contextErr != nil {
 			return contextErr
@@ -386,13 +400,18 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 		if _, e = tx.ExecContext(ctx, `INSERT INTO agent_tasks VALUES(?,?,?,?)`, task.ID, task.SourceKey, digest, encode(task)); e != nil {
 			return e
 		}
+		if bind != nil {
+			if e = bind(&task); e != nil {
+				return e
+			}
+		}
 		if c.Available && approvalRequired(c) {
 			if e = s.makeApproval(ctx, tx, &task, now); e != nil {
 				return e
 			}
 		}
 		return save(ctx, tx, &task, now, "enqueued", "")
-	})
+	}()
 	return
 }
 func clearLease(t *Task) { t.LeaseToken = ""; t.LeaseExpiresAt = nil }
@@ -436,6 +455,17 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				}
 			}
 			if t.Status != "running" {
+				if x := s.researchTaskCurrent(ctx, tx, *t); x != nil {
+					if !errors.Is(x, ErrConflict) {
+						return x
+					}
+					if !outcomeUnknown(*t) {
+						if e = cancelTask(ctx, tx, t, now, "research_scope_changed"); e != nil {
+							return e
+						}
+					}
+					continue
+				}
 				if _, e = s.reconcileTaskPolicy(ctx, tx, t, now); e != nil {
 					return e
 				}
@@ -666,6 +696,9 @@ func (s *Store) Complete(ctx context.Context, id, token string, result Result) e
 		if !leased(t, token, now) {
 			return ErrConflict
 		}
+		if e = s.researchTaskCurrent(ctx, tx, t); e != nil {
+			return e
+		}
 		t.Status = "succeeded"
 		t.Result = result
 		clearLease(&t)
@@ -727,6 +760,23 @@ func (s *Store) Decide(ctx context.Context, id, digest string, approve bool, act
 		if e != nil {
 			return e
 		}
+		// A consumed, rejected, or replaced decision is historical. Check its
+		// identity before any reconciliation that could mutate the task.
+		if a.Status != "pending" || t.Status != "waiting_approval" || t.ApprovalID != a.ID {
+			return ErrConflict
+		}
+
+		if x := s.researchTaskCurrent(ctx, tx, t); x != nil {
+			if !errors.Is(x, ErrConflict) {
+				return x
+			}
+			if e = cancelTask(ctx, tx, &t, now, "research_scope_changed"); e != nil {
+				return e
+			}
+			stale = true
+			return nil
+		}
+
 		changed, policyErr := s.reconcileTaskPolicy(ctx, tx, &t, now)
 		if policyErr != nil {
 			return policyErr
@@ -819,6 +869,10 @@ func (s *Store) Retry(ctx context.Context, id string) error {
 		if e != nil {
 			return e
 		}
+		if researchKind(t.Kind) || strings.HasPrefix(t.SourceKey, "research:") {
+			return ErrConflict
+		}
+
 		if t.Status != "failed" && t.Status != "blocked" && t.Status != "cancelled" && t.Status != "waiting_approval" {
 			return ErrConflict
 		}

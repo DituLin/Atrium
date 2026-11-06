@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "public_sources": [
+    {
+      "id": "pi",
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/package.json"
+    },
+    {
+      "id": "superagent",
+      "url": "https://raw.githubusercontent.com/superagent-ai/superagent/main/sdk/typescript/package.json"
+    }
+  ],
+  "private_sources": 0,
+  "model_attempts": 4,
+  "parallel_analysis_verified": true,
+  "typed_evidence_consistent": true,
+  "artifact_hashes_verified": true,
+  "local_hitl": "simulated_reviewer_in_isolated_daemon",
+  "simulated_approvals": 5,
+  "restart_dedup_verified": true,
+  "configured_followup_seconds": 300,
+  "observed_followup_seconds": 300.103146,
+  "unchanged_no_new_model_or_approval": true,
+  "repair_round": 0,
+  "recommendations": "unverified",
+  "production_approvals_changed": false,
+  "recorded_at": "2026-11-06T23:35:05.093040+00:00",
+  "validated_binary_sha256": "7d59a872be941d980c426ec05f0e7fb3c014e1b242fe04fbffbb442f84b34ed0",
+  "binary_scope": "Working-tree integration binary; subsequent protected-history retention and presentation fixes verified separately. This is not a production release receipt.",
+  "controlled_fixture_checks": [
+    "one bounded repair",
+    "two-repair exhaustion",
+    "rejection does not resubmit",
+    "changed evidence invalidates prior scope",
+    "consumed approval replay preserves successful history",
+    "objective generation disclosure fence",
+    "artifact corruption prevents model input",
+    "SQLite restart and backup restore"
+  ],
+  "full_go_regression": "passed",
+  "runtime_race_seconds": 36.125,
+  "server_race_seconds": 2.377,
+  "core_race": "full core suite passed; final retention regression separately passed under race",
+  "actual_backup_restore_tests": 14
+}

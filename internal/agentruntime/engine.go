@@ -131,10 +131,16 @@ func (e *Engine) Perceive(ctx context.Context) (returnErr error) {
 	if err := e.Store.SyncPublicMonitors(ctx, e.Tools.Config.PublicMonitors); err != nil {
 		return errors.Join(errPerceptionBarrier, err)
 	}
+	if err := e.Store.SyncResearchGoals(ctx, e.Tools.Config.PublicResearchGoals); err != nil {
+		return errors.Join(errPerceptionBarrier, err)
+	}
 	var errs []error
 	// Scheduling can hit queue capacity; existing workers must remain able to
 	// drain it. Only scope synchronization above is an admission barrier.
 	if err := e.reconcilePublicMonitors(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	if err := e.reconcileResearchGoals(ctx); err != nil {
 		errs = append(errs, err)
 	}
 	if err := e.ReconcileDeliveries(ctx); err != nil {
@@ -227,6 +233,8 @@ func (e *Engine) Tick(ctx context.Context, worker string) (bool, error) {
 	var result agentcore.Result
 	err = e.checkStorage(runCtx)
 	if err != nil { /* Preserve the resource error; no tool or model starts. */
+	} else if strings.HasPrefix(task.Kind, "public.research.") {
+		result, err = e.executeResearch(runCtx, *task)
 	} else if task.Kind == "task.plan" {
 		result, err = e.plan(runCtx, *task)
 	} else if task.Kind == "document.draft" {
@@ -323,6 +331,9 @@ func (e *Engine) plan(ctx context.Context, task agentcore.Task) (agentcore.Resul
 }
 
 func retryableToolError(err error) bool {
+	if strings.HasPrefix(err.Error(), "public_research_") {
+		return false
+	}
 	if strings.HasPrefix(err.Error(), "draft_evidence_") {
 		return false
 	}
@@ -351,6 +362,10 @@ func (e *Engine) prepareInput(ctx context.Context, task agentcore.Task) (json.Ra
 }
 
 func safeToolCode(err error) string {
+	switch err.Error() {
+	case "public_research_artifact_invalid", "public_research_binding_invalid", "public_research_dependency_invalid", "public_research_evidence_invalid", "public_research_input_invalid", "public_research_input_limit", "public_research_prompt_invalid", "public_research_result_invalid", "public_research_scope_changed", "public_research_state_invalid":
+		return err.Error()
+	}
 	switch err.Error() {
 	case "draft_evidence_limit", "draft_evidence_invalid":
 		return err.Error()

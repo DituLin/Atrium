@@ -173,3 +173,12 @@ daemon 重启后遗失的短时 request slot 不恢复为成功；旧任务按�
 - 当前超时根因仍未确证。若不是 TCC，companion 可能不能解决；合成门失败时先诊断，不能直接要求更大权限。
 - 固定工作树读取不是原子 Git 快照；不将内容观察时间或 hash 当 commit 证明。现有 development.snapshot 固定 commit 路径的安全要求独立保留。
 - 本切片只实现本机项目观察，没有授权源码发送给 Pi、Codex、Superagent 或任何第三方；模型外发继续受独立 payload 绑定审批控制。
+
+
+## 2026-11-07 合成 OS 原型实测（局部验收）
+
+脱敏证据见 [project-scope-prototype-2026-11-07.json](../agent/evidence/project-scope-prototype-2026-11-07.json)。本机 macOS 15.2 / arm64、SDK 15.2 可构建并 ad-hoc 签名 AppKit 沙箱原型；未使用签名身份或私钥。当前 Swift 6.0.3 构建遇到工具链模块重复定义，合成测试使用 Objective-C AppKit/Foundation 完成，没有修改 SDK。
+
+主协调者实际通过原生选择器选择唯一合成目录，观察到 scope 启动、固定文件 SHA 校验通过、写打开被拒绝、相邻文件读取被拒绝。退出 app 后经 LaunchServices 再次打开，新进程通过已保存的只读 app-scope bookmark 得到同样结果，随后退出。初次选择因临时目录 OS 别名两侧标准化不一致而被误拒；修正为两侧一致标准化，并追加精确 realpath 与非 symlink 目录检查。独立 Foundation 测试覆盖两种 OS 别名和其他目录拒绝；这不是完整恶意 symlink 套件验收。
+
+以上只证明当前同一 ad-hoc app 在**合成目录、交互选择及退出重开**下的 OS 权限边界。尚未验证真实项目、production daemon、后台 daemon 启动、登录/机器重启、崩溃恢复、更新回滚、长期签名身份或撤销协议，因此不勾选整组后台集成验收，也没有向 production 增加权限或启用能力。

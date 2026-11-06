@@ -5,6 +5,7 @@ let detailRequest = 0;
 let createDependencies = [];
 let createSnapshot = null;
 let publicMonitors = null, publicMonitorsError = "", publicMonitorsLoading = false, publicMonitorsRequest = 0, publicMonitorMutation = "";
+let researchGoals = null, researchGoalsError = "", researchGoalsLoading = false, researchGoalsRequest = 0, researchGoalMutation = "";
 let observability = null, observabilityError = "", observabilityLoading = false, observabilityRequest = 0;
 let historyCursor = "",
   historyDone = false;
@@ -157,6 +158,11 @@ function lock() {
   publicMonitorsLoading = false;
   publicMonitorsRequest++;
   publicMonitorMutation = "";
+  researchGoals = null;
+  researchGoalsError = "";
+  researchGoalsLoading = false;
+  researchGoalsRequest++;
+  researchGoalMutation = "";
   observability = null;
   observabilityError = "";
   observabilityLoading = false;
@@ -266,6 +272,7 @@ async function refreshObservability() {
   }
 }
 async function refreshPublicMonitors(force = false) {
+  void refreshResearchGoals(force);
   if (!token || (publicMonitorsLoading && !force)) return;
   const generation = sessionGeneration, request = ++publicMonitorsRequest;
   publicMonitorsLoading = true;
@@ -286,6 +293,94 @@ async function refreshPublicMonitors(force = false) {
       if (view === "monitors") render();
     }
   }
+}
+async function refreshResearchGoals(force = false) {
+  if (!token || (researchGoalsLoading && !force)) return;
+  const generation = sessionGeneration, request = ++researchGoalsRequest;
+  researchGoalsLoading = true;
+  try {
+    const next = await (await api("/api/research-goals?limit=64")).json();
+    if (generation !== sessionGeneration || request !== researchGoalsRequest) return;
+    if (!Array.isArray(next?.goals) || !Array.isArray(next?.runs)) throw new Error("研究目标格式不可用。");
+    researchGoals = next;
+    researchGoalsError = "";
+  } catch (error) {
+    if (generation !== sessionGeneration || request !== researchGoalsRequest) return;
+    researchGoals = null;
+    researchGoalsError = "无法获取研究目标：" + error.message;
+  } finally {
+    if (generation === sessionGeneration && request === researchGoalsRequest) {
+      researchGoalsLoading = false;
+      if (view === "monitors") render();
+    }
+  }
+}
+async function changeResearchGoal(goal, action) {
+  if (researchGoalMutation || !Number.isSafeInteger(goal.generation) || goal.generation < 1) return;
+  const generation = sessionGeneration;
+  researchGoalMutation = goal.id;
+  researchGoalsRequest++;
+  researchGoalsLoading = false;
+  render();
+  try {
+    await api("/api/research-goals/" + encodeURIComponent(goal.id) + "/" + action, {method:"POST", body:JSON.stringify({generation:goal.generation})});
+    if (generation !== sessionGeneration) return;
+    notice("");
+    await refreshResearchGoals(true);
+  } catch (error) {
+    if (generation !== sessionGeneration) return;
+    await refreshResearchGoals(true);
+    if (generation === sessionGeneration) notice(error.message);
+  } finally {
+    if (generation === sessionGeneration) {
+      researchGoalMutation = "";
+      if (view === "monitors") render();
+    }
+  }
+}
+function renderResearchGoals(content) {
+  const box = panel("证据研究与交付", "RESEARCH · EVIDENCE · REVIEW");
+  box.box.classList.add("detail-section");
+  box.box.append(el("p", "context-guidance", "公开资料经过规划、并行分析、汇合与字段核对后，才进入交付确认。字段一致不代表建议正确；本地交付也不代表已安装或发布。"));
+  if (!researchGoals) {
+    box.box.append(empty(researchGoalsError || (researchGoalsLoading ? "正在读取研究进展…" : "等待研究目标报告。")));
+    content.append(box.box);
+    return;
+  }
+  if (!researchGoals.goals.length) box.box.append(empty("尚未登记研究目标。可在本机配置中关联已授权的公开来源监测。"));
+  const labels = {active:"持续关注中",paused:"已暂停",needs_review:"需人工核对",retired:"已移除配置",pending:"等待执行",running:"执行中",awaiting_review:"待交付确认",delivered:"已本地交付",failed:"失败",rejected:"已拒绝",superseded:"范围已更新"};
+  const phases = {plan:"规划",analyze:"并行分析",synthesize:"汇合简报",verify:"字段与引用核对",delivery:"人工交付"};
+  for (const goal of researchGoals.goals) {
+    const card = el("article","monitor-card"), head = el("div","monitor-card-head"), title = el("div");
+    card.dataset.researchGoalId = goal.id;
+    title.append(el("h3","",goal.title),el("span","monitor-identity",goal.id + " · 版本 " + goal.generation));
+    const controls = el("div","monitor-controls");
+    controls.append(el("span","badge " + (goal.state === "active" ? "running" : "blocked"),labels[goal.state] || "状态未知"));
+    for (const [action,text,allowed] of [["pause","暂停",["active","needs_review"]],["resume","恢复",["paused","needs_review"]]]) {
+      if (!allowed.includes(goal.state)) continue;
+      const control = button(text,"secondary",() => changeResearchGoal(goal,action));
+      control.disabled = Boolean(researchGoalMutation);
+      controls.append(control);
+    }
+    head.append(title,controls);
+    card.append(head,el("p","context-guidance",goal.objective));
+    const monitor = publicMonitors?.monitors.find(item => item.id === goal.monitor_id);
+    card.append(el("p","monitor-facts","下次来源检查：" + (monitor?.state === "active" ? time(monitor.next_due_at) : "等待来源监测") + " · 关联来源：" + goal.monitor_id));
+    const runs = researchGoals.runs.filter(run => run.goal_id === goal.id);
+    if (!runs.length) card.append(empty("当前分页中没有该目标的运行记录；这不表示它从未执行。"));
+    for (const run of runs) {
+      const row = el("section","monitor-cycle");
+      row.append(el("h4","",(labels[run.state] || run.state) + " · " + (phases[run.phase] || run.phase)),el("p","monitor-cycle-meta",time(run.finished_at || run.created_at) + " · 修订 " + run.repair_round + "/2 · " + run.id));
+      if (run.error_code) row.append(el("p","context-warning",run.error_code));
+      const links = el("div","monitor-cycle-links");
+      for (const [name,id] of [["核验报告",run.validation_task_id],["查看交付",run.delivery_task_id]]) if (id) links.append(button(name,"quiet",() => openMonitorTask(id)));
+      row.append(links);
+      card.append(row);
+    }
+    box.box.append(card);
+  }
+  if (researchGoals.next_cursor) box.box.append(el("p","context-guidance","当前显示最近 64 次研究运行；更早记录可通过带游标的研究 API 查询。"));
+  content.append(box.box);
 }
 async function changePublicMonitor(monitor, action) {
   if (publicMonitorMutation || !Number.isSafeInteger(monitor.generation) || monitor.generation < 1) return;
@@ -485,6 +580,12 @@ function approvalContext(approval) {
   const kind =
     approval.payload?.kind ||
     snapshot.tasks.find((task) => task.id === approval.task_id)?.kind;
+  if (["public.research.plan", "public.research.analyze", "public.research.synthesize"].includes(kind))
+    return {
+      label: "公开证据模型共享 / Public evidence model sharing",
+      explanation: "将所列公开研究目标和本步骤的直接依赖证据发送给配置的模型接收方。请核对研究目标、来源与完整产物；本次批准仅覆盖这一模型步骤，不授权其他资料、安装或发布。模型解释与建议仍需核对。",
+      confirm: "确认共享公开证据 →",
+    };
   if (["document.draft", "task.plan"].includes(kind))
     return {
       label: "外部模型资料共享 / External model data sharing",
@@ -604,6 +705,7 @@ function render() {
     content.append(recent.box);
   } else if (view === "monitors") {
     renderPublicMonitors(content, openMonitorHistory);
+    renderResearchGoals(content);
   } else if (view === "observability") {
     renderObservability(content);
   } else if (view === "context") {
@@ -1064,6 +1166,7 @@ function showTask(task) {
   }
   if (
     task.status === "succeeded" &&
+    !task.source_key?.startsWith("research:") &&
     task.result?.artifacts?.length &&
     snapshot.capabilities.some(
       (c) => c.name === "delivery.review" && c.available,
@@ -1096,7 +1199,7 @@ function showTask(task) {
       button("查看待确认操作 →", "primary", () => showApproval(approval)),
     );
   if (
-    ["failed", "blocked", "cancelled", "waiting_approval"].includes(task.status)
+    ["failed", "blocked", "cancelled", "waiting_approval"].includes(task.status) && !task.source_key?.startsWith("research:")
   )
     actions.append(
       button(
@@ -1158,6 +1261,7 @@ function showApproval(approval) {
     body.append(
       detailSection("资料接收方 / Destination", approval.payload.destination),
     );
+  if (approval.payload?.research?.goal?.objective) body.append(detailSection("研究目标 / Research objective", approval.payload.research.goal.objective));
   const dependencies = approval.payload?.dependencies;
   if (Array.isArray(dependencies) && dependencies.length) {
     const evidence = el("section", "detail-section");
@@ -1346,7 +1450,7 @@ function openCreate() {
   const select = $("task-kind");
   select.replaceChildren();
   for (const capability of snapshot.capabilities) {
-    if (["public.monitor.fetch", "public.monitor.report"].includes(capability.name)) continue;
+    if (["public.monitor.fetch", "public.monitor.report"].includes(capability.name) || capability.name.startsWith("public.research.")) continue;
     const option = el(
       "option",
       "",

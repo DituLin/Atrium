@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "date": "2026-11-07",
+  "status": "synthetic_os_scope_prototype_passed",
+  "scope": "Synthetic fixture only; no production integration or real project access.",
+  "platform": {
+    "os": "macOS 15.2",
+    "architecture": "arm64",
+    "sdk": "15.2",
+    "implementation": "Objective-C AppKit/Foundation",
+    "signing": "local ad-hoc; no signing identity or private key used"
+  },
+  "sha256": {
+    "native_source": "9800507c826a3c924f50764eae312b8d2814cdbaa1c911833ba5e1349dd705a5",
+    "binary": "4d5d5c26749ef79df4f6d203266a2b09425ddc2944af26faaa42f2643f9f047b",
+    "entitlements": "a3c79f01f8e646be65ffd359cb3ed803d069efc44c494d0ca139ce881c5d2afc",
+    "path_check_source": "d2077b6258a4faafbd1fe7205200a24c790f83fa5cadd4c88fd87ad43c641224"
+  },
+  "entitlements": {
+    "com.apple.security.app-sandbox": true,
+    "com.apple.security.files.user-selected.read-only": true,
+    "com.apple.security.files.bookmarks.app-scope": true
+  },
+  "build_validation": {
+    "native_build": true,
+    "codesign_strict_verify": true,
+    "foundation_exact_fixture_alias_test": true
+  },
+  "interactive_validation": {
+    "observer": "Root agent through native UI automation; no fixture contents in evidence",
+    "after_explicit_synthetic_selection": [
+      "SCOPE_STARTED",
+      "SELECTED_READ_SHA_PASS",
+      "WRITE_DENIED_PASS",
+      "SIBLING_READ_DENIED_PASS"
+    ],
+    "after_exit_and_launchservices_reopen": [
+      "SCOPE_STARTED",
+      "SELECTED_READ_SHA_PASS",
+      "WRITE_DENIED_PASS",
+      "SIBLING_READ_DENIED_PASS"
+    ],
+    "distinct_process_launches_confirmed": true,
+    "app_exit_confirmed": true
+  },
+  "initial_failure": {
+    "code": "NON_FIXTURE_SELECTION_REJECTED",
+    "cause": "Expected and selected paths used different Foundation normalization for the OS temporary-directory alias.",
+    "correction": "Normalize both paths identically, require the exact selected fixture directory, reject a symlink directory, and compare resolved realpath to the sole fixed fixture path."
+  },
+  "write_probe": "O_WRONLY open only; no bytes written and no truncation even if unexpectedly allowed.",
+  "not_validated": [
+    "real project access",
+    "production daemon integration",
+    "background daemon launch",
+    "login or machine restart",
+    "crash recovery",
+    "app upgrade or rollback",
+    "stable release signing identity",
+    "revocation lifecycle",
+    "full hostile symlink traversal suite"
+  ],
+  "private_paths_recorded": false,
+  "private_contents_recorded": false,
+  "network_or_model_used": false
+}

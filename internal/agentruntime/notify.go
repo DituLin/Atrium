@@ -111,6 +111,7 @@ func (e *Engine) Notify(ctx context.Context) error {
 type notificationState struct {
 	ApprovalDigest string `json:"approval_digest"`
 	MonitorDigest  string `json:"monitor_digest"`
+	ResearchDigest string `json:"research_digest,omitempty"`
 }
 
 func (e *Engine) notifyPending(ctx context.Context, send func(context.Context, string) error) error {
@@ -123,6 +124,20 @@ func (e *Engine) notifyPending(ctx context.Context, send func(context.Context, s
 		return err
 	}
 	next := notificationState{ApprovalDigest: pendingDigest(snapshot)}
+	goals, err := e.Store.ResearchGoals(ctx)
+	if err != nil {
+		return err
+	}
+	researchKeys := []string{}
+	for _, goal := range goals {
+		if goal.State == "needs_review" {
+			researchKeys = append(researchKeys, goal.ID+":"+strconv.FormatInt(goal.Generation, 10)+":"+goal.CurrentRunID)
+		}
+	}
+	if len(researchKeys) > 0 {
+		sort.Strings(researchKeys)
+		next.ResearchDigest = digest(strings.Join(researchKeys, "\n"))
+	}
 	monitorKeys := []string{}
 	for _, monitor := range monitors {
 		if monitor.State == "needs_review" {
@@ -145,7 +160,7 @@ func (e *Engine) notifyPending(ctx context.Context, send func(context.Context, s
 	} else {
 		old.ApprovalDigest = oldText
 	}
-	changed := next.ApprovalDigest != "" && next.ApprovalDigest != old.ApprovalDigest || next.MonitorDigest != "" && next.MonitorDigest != old.MonitorDigest
+	changed := next.ApprovalDigest != "" && next.ApprovalDigest != old.ApprovalDigest || next.MonitorDigest != "" && next.MonitorDigest != old.MonitorDigest || next.ResearchDigest != "" && next.ResearchDigest != old.ResearchDigest
 	if changed {
 		count := 0
 		for _, approval := range snapshot.Outbox {
@@ -157,6 +172,9 @@ func (e *Engine) notifyPending(ctx context.Context, send func(context.Context, s
 		if len(monitorKeys) > 0 {
 			script = fmt.Sprintf(`display notification "%d decisions and %d public monitors await review in your local Agent dashboard." with title "Atrium Agent"`, count, len(monitorKeys))
 		}
+		if len(researchKeys) > 0 {
+			script = fmt.Sprintf(`display notification "%d decisions, %d public monitors and %d research goals await review in your local Agent dashboard." with title "Atrium Agent"`, count, len(monitorKeys), len(researchKeys))
+		}
 		if err = send(ctx, script); err != nil {
 			return err
 		}
@@ -164,7 +182,7 @@ func (e *Engine) notifyPending(ctx context.Context, send func(context.Context, s
 	// Keep the legacy approval-only marker byte-for-byte. Removing monitor reviews
 	// updates bookkeeping without notifying again about already-delivered approvals.
 	encoded := next.ApprovalDigest
-	if next.MonitorDigest != "" {
+	if next.MonitorDigest != "" || next.ResearchDigest != "" {
 		raw, _ := json.Marshal(next)
 		encoded = string(raw)
 	}

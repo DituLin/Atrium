@@ -78,6 +78,8 @@ SQLite、索引、原件缓冲及缓存位于本机磁盘，SQLite 不放在 SMB
 
 新增独立的 [Atrium Agent 服务](docs/agent/README.md)：私有任务账本、L1–L5 策略、依赖图与并行 worker、Inbox/Outbox、受鉴权看板、产物校验、重试和恢复。它可复用现有 MCP 与文档解析器，通过受限 Pi/Codex 适配器生成计划和草稿，并读取明确获准的公开网页。
 
+[公开证据研究](docs/agent/public-research.md)已在隔离服务通过真实 Codex 规划、并行分析、字段核验、模拟人工本地交付和定时跟进验收。目标、研究运行与任务分别持久化，支持有限修订；生产部署状态见验收记录，模型建议仍未验证。
+
 新增[公开来源持续监测](docs/agent/public-monitoring.md)：为明确配置的目标持久化周期，按依赖并行取证，验证完整响应和产物哈希后生成本地变化报告并安排下一轮；连续失败请求人工处理。来源变化不代表升级已经过验证，也不会触发自动安装或发布。
 
 任务中心已增加[阶段与推进判断](docs/agent/task-assessment.md)；[结构化 Atrium 来源](docs/agent/atrium-context.md)保留权限、覆盖和时效证据。[隔离研发测试](docs/agent/development-testing.md)已接入后台任务：真实 Codex 合成补丁完成 VM 基线失败、候选通过、报告绑定人工交付，并通过进程强杀恢复；仍限明确登记的离线 Go 文件，不自动应用到原仓库。 已增加[VM 登录恢复与状态监测](docs/agent/isolated-runner.md)，以独立监督进程恢复已安装环境，保留启动中断的人工核对边界。
