@@ -133,6 +133,12 @@ func validatePlan(plan []PlanStep) error {
 
 // Bind consent to the configured model destination, adapter entry point and supplied inventory.
 func (c Config) modelFingerprint() (string, error) {
+	return c.modelFingerprintForDraftVersion(draftEvidenceVersion)
+}
+
+// The production caller always supplies the host constant; the version is not
+// configurable through operator configuration or model input.
+func (c Config) modelFingerprintForDraftVersion(evidenceVersion int) (string, error) {
 	env, err := modelEnv(c.ModelEnvFile)
 	if err != nil {
 		return "", err
@@ -167,7 +173,7 @@ func (c Config) modelFingerprint() (string, error) {
 		}
 		modules[filepath.Base(path)] = digest(string(data))
 	}
-	raw, _ := json.Marshal(map[string]any{"task_profiles": agentcore.TaskProfiles(), "modules": modules, "environment": env, "adapter": digest(string(adapter)), "adapter_path": c.AdapterPath, "node_path": c.NodePath, "sources": sources, "hosts": c.ResearchHosts, "ips": c.ResearchIPs, "model_plans": c.ModelPlans, "data_policy": c.ModelDataPolicy, "development_sources": c.DevelopmentSources})
+	raw, _ := json.Marshal(map[string]any{"draft_evidence_version": evidenceVersion, "task_profiles": agentcore.TaskProfiles(), "modules": modules, "environment": env, "adapter": digest(string(adapter)), "adapter_path": c.AdapterPath, "node_path": c.NodePath, "sources": sources, "hosts": c.ResearchHosts, "ips": c.ResearchIPs, "model_plans": c.ModelPlans, "data_policy": c.ModelDataPolicy, "development_sources": c.DevelopmentSources})
 	return digest(string(raw)), nil
 }
 

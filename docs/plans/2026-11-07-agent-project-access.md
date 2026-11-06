@@ -19,6 +19,18 @@
 - System Settings 没显示 `atrium-agent` 的 Files & Folders 项，并不证明它已获准、必然会弹窗或不能采用用户选择的目录访问。
 - 需要在下一轮只读诊断中区分实际阻塞点、底层 `errno`、调用进程的 GUI session 与代码归属。权限模型还包含 BSD/ACL、App Sandbox、MAC 和 Endpoint Security；不要通过超时自动归因或扩大权限。[Apple 文件权限说明](https://developer.apple.com/forums/thread/678819)
 
+## 后续受控诊断：已复现的边界
+
+使用同一已发布 Agent 二进制、相同 LaunchAgent 环境、固定 `repo.inspect` 参数和 30 秒超时，仅改变 workspace：独立合成仓库约 0.9 秒成功；Documents 内原项目约 31 秒进入 `retry_wait / tool_timeout_or_cancelled`，只有一次 attempt，没有模型调用。实际执行的是系统 Git shim 解析后的 Command Line Tools Git，不是交互终端优先找到的 Homebrew Git。
+
+原项目 Git 的采样稳定停在 `strbuf_getcwd → __private_getcwd → __getcwd → __open_nocancel`。独立原生探针没有调用 Git，也没有读取文件正文：合成目录 `open/chdir/getcwd` 均成功；原项目 `chdir` 成功，但 `getcwd`、目录 `open` 和 Git HEAD 的只读 `open` 均停在内核 open，观察窗口内没有返回 errno。该对照排除了 Git 状态解析本身是唯一原因，尚不能识别内核等待的全部原因。
+
+相关系统日志确认 sandboxd 为该实际 Git 进程执行了 TCC `SystemPolicyAllFiles` preflight，检查在毫秒级返回否定；随后另有授权 IPC，没有足够证据说明剩余等待发生在哪一端。不能把快速 preflight 当作 30 秒阻塞根因，更不能据此认定必须授予 Full Disk Access。日志中的原 Agent 归属为通用 `a.out`；签名检查为 linker/ad-hoc、没有 Team identifier。这支持先验证清晰原生身份和显式目录选择，但不是修复已经有效的证据。
+
+两个对照的 launchd PATH 相同；runtime 为 Git 显式提供的环境没有 HOME，父 PATH 与交互终端不同。相同受控环境的合成仓库成功，且无 Git 的 open 也能复现，故当前证据不支持仅修改 HOME/PATH 作为修复。检查的项目祖先没有 symlink 或 dataless 标记；此事实不代表已排除全部文件系统/授权问题。
+
+所有精确临时 LaunchAgent 均已卸载并确认不存在，生产配置未改。原始 sample、日志、私有任务及路径仅留在私有临时诊断目录；此文只保存脱敏结论。后续合成 scoped-app 原型应以“原生读取在正式后台身份下成功”为门，继续禁止 TCC 数据库变更和全盘权限扩张。
+
 ## 范围及授权边界
 
 首版只支持一个显式项目 ID 和一个用户选中的根目录。目录选择器只允许选择目录，显示“读取项目资料；不修改项目、不运行项目代码、不发送到外部模型”。目录本身可能含敏感文件：目录授权只是上界，实际读取仍限 host 配置的相对文件名单。

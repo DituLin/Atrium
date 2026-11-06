@@ -58,6 +58,8 @@ python3 scripts/agent/doctor.py
 - `development.test`：对明确启用 `go-stdlib-v1` 的来源，自动在专用 VM 内测试基线和候选，交付独立 L3 报告；不修改原仓库。见[隔离研发测试](development-testing.md)。
 - `delivery.review`：批准后核对全部选定产物哈希，生成本地交付回执。
 
+当前分支的 `document.draft` 会为直接依赖保存证据覆盖清单：任务身份、结果摘要、产物 SHA-256、受限来源信息，以及正文完整纳入、截断、遗漏或非文本的状态。所有产物先校验完整性，文本公平分配 32 KiB 提示预算；二进制正文不进入模型。清单保存在任务结果的 `evidence_manifest` 中，覆盖不等于事实正确或目标完成。此变更尚未包含在验收记录中的 `b146f43` 生产发布；更新后模型策略指纹变化，旧模型审批需要重新确认。
+
 模型配置只通过一个 0600 JSON 环境文件注入到单独子进程；可用变量和 Pi/Codex/Superagent 配置见[适配器说明](../../adapters/agent/README.md)。进程有时间与输出上限，取消会终止进程组。不要把当前聊天中的连接器权限当作后台服务自动拥有的权限。
 
 `model_data_policy` 默认 `approval`：`task.plan`、`document.draft` 与 `development.propose` 在调用外部模型前进入 Outbox。确认显示主模型与可选 Superagent 接收方、准确输入、依赖成果及其哈希；依赖未完成时不会提前申请确认。参数、依赖成果或配置策略变化会使原授权失效。`operator-approved` 只适用于操作员已明确授权的模型与数据范围，不是关闭所有人工确认。模型配置或适配器更新后须重启服务。模型生成的 `research.fetch` 和 `browser.inspect` 子任务还会针对具体 URL 申请独立确认，显示可接收请求的主机（包括允许的重定向站点）；批准规划不等于批准向新网址传输查询参数。宿主强制的确认不能被模型输出移除。
