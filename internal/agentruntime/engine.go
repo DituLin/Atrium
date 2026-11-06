@@ -13,18 +13,20 @@ import (
 	"time"
 
 	"github.com/DituLin/Atrium/internal/agentcore"
+	"github.com/DituLin/Atrium/internal/agenttools"
 )
 
 // Engine orchestrates fixed capabilities; it never grants permissions from model output.
 type Engine struct {
 	// Perception publishes a coherent admission boundary across its individual
 	// source transactions. Running work retains its original approved evidence.
-	perceptionMu      sync.RWMutex
-	perceptionBlocked bool
-	Store             *agentcore.Store
-	Tools             *Tools
-	Logger            *slog.Logger
-	Now               func() time.Time
+	perceptionMu       sync.RWMutex
+	perceptionBlocked  bool
+	Store              *agentcore.Store
+	Tools              *Tools
+	Logger             *slog.Logger
+	Now                func() time.Time
+	publicMonitorFetch func(context.Context, string) (agenttools.Output, error)
 }
 
 func (e *Engine) log(code string) {
@@ -126,7 +128,15 @@ func (e *Engine) Perceive(ctx context.Context) (returnErr error) {
 	if err := e.recoverRunnerJobs(ctx, false); err != nil {
 		return errors.Join(errPerceptionBarrier, err)
 	}
+	if err := e.Store.SyncPublicMonitors(ctx, e.Tools.Config.PublicMonitors); err != nil {
+		return errors.Join(errPerceptionBarrier, err)
+	}
 	var errs []error
+	// Scheduling can hit queue capacity; existing workers must remain able to
+	// drain it. Only scope synchronization above is an admission barrier.
+	if err := e.reconcilePublicMonitors(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	if err := e.ReconcileDeliveries(ctx); err != nil {
 		errs = append(errs, err)
 	}
@@ -221,6 +231,10 @@ func (e *Engine) Tick(ctx context.Context, worker string) (bool, error) {
 		result, err = e.plan(runCtx, *task)
 	} else if task.Kind == "development.test" {
 		result, err = e.developmentTest(runCtx, *task)
+	} else if task.Kind == "public.monitor.fetch" {
+		result, err = e.fetchPublicMonitor(runCtx, *task)
+	} else if task.Kind == "public.monitor.report" {
+		result, err = e.reportPublicMonitor(runCtx, *task)
 	} else {
 		var input json.RawMessage
 		input, err = e.prepareInput(runCtx, *task)
@@ -300,6 +314,9 @@ func (e *Engine) plan(ctx context.Context, task agentcore.Task) (agentcore.Resul
 }
 
 func retryableToolError(err error) bool {
+	if strings.HasPrefix(err.Error(), "public_monitor_") {
+		return err.Error() == "public_monitor_source_unavailable"
+	}
 	if strings.HasPrefix(err.Error(), "development_") {
 		return false
 	}
@@ -350,6 +367,10 @@ func (e *Engine) prepareInput(ctx context.Context, task agentcore.Task) (json.Ra
 }
 
 func safeToolCode(err error) string {
+	switch err.Error() {
+	case "public_monitor_scope_changed", "public_monitor_input_invalid", "public_monitor_source_unavailable", "public_monitor_source_incomplete", "public_monitor_evidence_invalid":
+		return err.Error()
+	}
 	switch err.Error() {
 	case "development_runner_execution_interrupted", "development_runner_cleanup_unconfirmed", "development_runner_recovery_unconfigured", "development_runner_policy_changed", "development_runner_response_invalid", "development_test_profile_unavailable", "development_test_input_invalid":
 		return err.Error()

@@ -14,6 +14,8 @@
 |---|---|---|---|
 | `context.digest` | `context` | `understand` | L1 |
 | `research.fetch`、`browser.inspect` | `research` | `collect` | L1 |
+| `public.monitor.fetch` | `research` | `collect` | L1 |
+| `public.monitor.report` | `research` | `produce` | L3 |
 | `document.extract` | `document` | `collect` | L1 |
 | `repo.inspect` | `repository` | `collect` | L1 |
 | `atrium.snapshot` | `context` | `collect` | L1 |
@@ -25,6 +27,8 @@
 | `delivery.review` | `delivery` | `human_review` | L4 |
 
 L1 负责收集、整理或提取明确资料；L2 提供受限分析和方案；L3 生成中间成果；L4 的当前实现仅表示完整产物准备好后经过人工确认的本地交付流程。**内置工具没有默认 L5**：目前没有一个任务类型同时证明个人目标达成、结果自主验证和最终业务交付。
+
+公开监测的两项任务只由宿主为已登记的持续目标创建，不接受模型计划或手动任务接口创建。`public.monitor.fetch` 读取当前目标版本绑定的公开来源；`public.monitor.report` 校验全部来源产物并生成本地报告。周期只有在完整证据与报告再次验收后才成为 `accepted`，这不把任何任务提升为 L5，也不结束持续目标。任务 `finished` 与周期 `accepted` 是不同状态；周期状态、变化摘要及暂停/恢复见[公开来源持续监测](public-monitoring.md)。
 
 新任务若指定低于该工具实际范围的 `requested_level`，会被拒绝，不能把草稿工作标成 L1 后仍照常执行。能力策略上限低于所需范围时，新任务也被拒绝；已有待执行任务会被阻止，不能通过批准或重试绕过。已运行的任务保留原批准范围。
 
@@ -81,7 +85,7 @@ L1 负责收集、整理或提取明确资料；L2 提供受限分析和方案�
 - 抓取、提取和快照不证明来源真实、研究充分或语义完整。
 - 规划成功不意味着子任务成功，更不意味着目标完成。
 - 草稿保存不证明事实正确或已获用户接受。
-- 研发候选可静态校验结构、基础哈希、补丁和候选包，但后台没有编译、测试或应用到原仓库。
+- `development.propose` 只静态校验结构、基础哈希、补丁和候选包。显式配置的 `development.test` 可另在隔离 VM 执行固定离线 Go 测试；其通过不证明测试覆盖完整或整个目标达成，也不会应用到原仓库。
 - 本地交付回执不证明上游内容正确，也不代表对外发送或发布。
 
 `ready` 仍有运行期不确定性。评估不会重新读取文件或凭据、检查产物当前磁盘内容、探测网络、运行模型，或预留 worker；它也不能代表全局感知屏障和存储准入检查已经通过。可执行任务会带 `runtime_preflight_not_evaluated` 提示。领取任务时重新检查数据库条件；感知过程中或感知失效尚未安全恢复时，运行时阻止新领取。后续实际执行仍可能失败。

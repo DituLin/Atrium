@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "test": "authorized-core-readonly-context",
+  "date": "2026-11-07",
+  "scope": "Real local Core; explicit user authorization; no household content, identity IDs, credentials or private paths retained in this evidence.",
+  "identity": {
+    "permissions": [
+      "home.read",
+      "family.read",
+      "archive.read"
+    ],
+    "duration_days": 90,
+    "expires_at": "2027-02-04T19:27:14Z",
+    "household_scope": "current household only",
+    "member_scope": "existing members only",
+    "source_and_screen_allowlists_empty": true,
+    "credential_and_mcp_config_modes": "0600"
+  },
+  "http_checks": {
+    "home": 200,
+    "members": 200,
+    "archives": 200,
+    "admin_denied": 403,
+    "screens_denied": 403,
+    "photos_denied": 403,
+    "nas_denied": 403,
+    "family_write_denied": 403
+  },
+  "temporary_agent": {
+    "real_mcp_transport": true,
+    "home_core": "available",
+    "family_members": "available",
+    "archives_search": "partial; has_more; incomplete_authorized_view",
+    "photos_nas_screens": "unavailable; section_not_provided; no inferred facts",
+    "restart_refetched_context": true,
+    "semantic_generations_and_context_ids_preserved": true,
+    "duplicate_context": false,
+    "model_calls": 0,
+    "automatically_created_tasks": 0,
+    "notifications": 0,
+    "temporary_private_state_removed": true
+  },
+  "production_enablement": "not part of this predeployment test; recorded separately in acceptance documentation",
+  "limits": [
+    "Scopes permit authorized reads, not a promise that every HTTP POST is denied: archive.read also permits creation of local archive view tickets; the Agent fixed perception path does not call that route.",
+    "Partial archive search is not complete household coverage.",
+    "Private data has not been approved for external model processing."
+  ]
+}

@@ -127,6 +127,68 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/api/public-monitors":
+		if len(r.URL.RawQuery) > 1024 {
+			problem(w, 400, "invalid_request")
+			return
+		}
+		query := r.URL.Query()
+		for key, values := range query {
+			if (key != "monitor_id" && key != "before" && key != "limit") || len(values) != 1 {
+				problem(w, 400, "invalid_request")
+				return
+			}
+		}
+		limit := 64
+		if raw := query.Get("limit"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 || n > 128 {
+				problem(w, 400, "invalid_request")
+				return
+			}
+			limit = n
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		monitors, err := s.store.PublicMonitors(ctx)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		cycles, err := s.store.PublicMonitorCycles(ctx, query.Get("monitor_id"), query.Get("before"), limit)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		next := ""
+		if len(cycles) == limit {
+			next = cycles[len(cycles)-1].ID
+		}
+		respond(w, 200, map[string]any{"monitors": monitors, "cycles": cycles, "next_cursor": next})
+	case r.Method == "POST" && len(parts) == 4 && parts[1] == "public-monitors" && (parts[3] == "pause" || parts[3] == "resume"):
+		var input struct {
+			Generation *int64 `json:"generation"`
+		}
+		if !decode(w, r, &input) {
+			return
+		}
+		if input.Generation == nil || *input.Generation < 1 {
+			problem(w, 400, "invalid_request")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		var err error
+		if parts[3] == "pause" {
+			err = s.store.PausePublicMonitor(ctx, parts[2], *input.Generation)
+		} else {
+			err = s.store.ResumePublicMonitor(ctx, parts[2], *input.Generation)
+		}
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		respond(w, 200, map[string]bool{"ok": true})
 	case r.Method == "GET" && r.URL.Path == "/api/observability":
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -223,6 +285,10 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && r.URL.Path == "/api/tasks":
 		var spec agentcore.TaskSpec
 		if !decode(w, r, &spec) {
+			return
+		}
+		if spec.Kind == "public.monitor.fetch" || spec.Kind == "public.monitor.report" {
+			problem(w, 400, "invalid_request")
 			return
 		}
 		task, replay, err := s.store.Enqueue(r.Context(), spec)

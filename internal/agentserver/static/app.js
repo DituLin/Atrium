@@ -4,6 +4,7 @@ let sessionGeneration = 0;
 let detailRequest = 0;
 let createDependencies = [];
 let createSnapshot = null;
+let publicMonitors = null, publicMonitorsError = "", publicMonitorsLoading = false, publicMonitorsRequest = 0, publicMonitorMutation = "";
 let observability = null, observabilityError = "", observabilityLoading = false, observabilityRequest = 0;
 let historyCursor = "",
   historyDone = false;
@@ -41,6 +42,7 @@ const viewLabels = {
     "让事情，持续向前。",
     "发现线索、推进任务，在关键时刻交由你决定。",
   ],
+  monitors: ["持续关注，及时交付。", "为已授权的公开来源保留检查周期、变化证据与报告；长期目标由你暂停或恢复。"],
   context: ["理解当下，保留依据。", "查看已授权来源中的事项与背景，区分观察、完成和待核对信息。"],
   inbox: ["新的线索，新的可能。", "从主动感知中发现待办，保留每项工作的来源。"],
   outbox: ["关键一步，由你决定。", "先查看具体操作与背景，再批准或拒绝执行。"],
@@ -150,6 +152,11 @@ async function mutate(path, payload) {
 function lock() {
   sessionGeneration++;
   detailRequest++;
+  publicMonitors = null;
+  publicMonitorsError = "";
+  publicMonitorsLoading = false;
+  publicMonitorsRequest++;
+  publicMonitorMutation = "";
   observability = null;
   observabilityError = "";
   observabilityLoading = false;
@@ -226,6 +233,7 @@ async function refresh() {
     $("last-updated").textContent = "最近同步 " + time(new Date());
     render();
     if (["observability", "capabilities"].includes(view)) await refreshObservability();
+    if (view === "monitors") await refreshPublicMonitors();
   } catch (error) {
     if (generation !== sessionGeneration) return;
     $("connection").textContent = "● 连接异常";
@@ -256,6 +264,124 @@ async function refreshObservability() {
       if (["observability", "capabilities"].includes(view)) render();
     }
   }
+}
+async function refreshPublicMonitors(force = false) {
+  if (!token || (publicMonitorsLoading && !force)) return;
+  const generation = sessionGeneration, request = ++publicMonitorsRequest;
+  publicMonitorsLoading = true;
+  try {
+    const response = await api("/api/public-monitors?limit=64");
+    const next = await response.json();
+    if (generation !== sessionGeneration || request !== publicMonitorsRequest) return;
+    if (!Array.isArray(next?.monitors) || !Array.isArray(next?.cycles)) throw new Error("持续目标报告格式不可用。");
+    publicMonitors = next;
+    publicMonitorsError = "";
+  } catch (error) {
+    if (generation !== sessionGeneration || request !== publicMonitorsRequest) return;
+    publicMonitors = null;
+    publicMonitorsError = "无法获取持续目标：" + error.message;
+  } finally {
+    if (generation === sessionGeneration && request === publicMonitorsRequest) {
+      publicMonitorsLoading = false;
+      if (view === "monitors") render();
+    }
+  }
+}
+async function changePublicMonitor(monitor, action) {
+  if (publicMonitorMutation || !Number.isSafeInteger(monitor.generation) || monitor.generation < 1) return;
+  const generation = sessionGeneration;
+  publicMonitorMutation = monitor.id;
+  publicMonitorsRequest++;
+  publicMonitorsLoading = false;
+  render();
+  try {
+    await api("/api/public-monitors/" + encodeURIComponent(monitor.id) + "/" + action, {method: "POST", body: JSON.stringify({generation: monitor.generation})});
+    if (generation !== sessionGeneration) return;
+    notice("");
+    await refreshPublicMonitors(true);
+  } catch (error) {
+    if (generation !== sessionGeneration) return;
+    await refreshPublicMonitors(true);
+    if (generation === sessionGeneration) notice(error.message);
+  } finally {
+    if (generation === sessionGeneration) {
+      publicMonitorMutation = "";
+      if (view === "monitors") render();
+    }
+  }
+}
+async function openMonitorTask(id) {
+  if (!id) return;
+  const generation = sessionGeneration, request = ++detailRequest;
+  try {
+    const task = await (await api("/api/tasks/" + encodeURIComponent(id))).json();
+    if (generation !== sessionGeneration || request !== detailRequest) return;
+    showTask(task);
+  } catch (error) {
+    if (generation === sessionGeneration && request === detailRequest) notice(error.message);
+  }
+}
+function renderPublicMonitors(content, openHistory) {
+  const box = panel("持续目标", "ONGOING GOALS · PUBLIC SOURCES");
+  box.box.append(el("p", "context-guidance", "目标会持续运行，每次检查独立留存结果。一次周期完成不代表长期目标结束；暂停会使旧周期失效，恢复后按当前授权配置继续。"));
+  if (!publicMonitors) {
+    box.box.append(empty(publicMonitorsError || (publicMonitorsLoading ? "正在读取持续目标…" : "等待持续目标报告。")));
+    content.append(box.box);
+    return;
+  }
+  if (!publicMonitors.monitors.length) box.box.append(empty("尚未登记持续目标。公开来源与检查频率由本机配置登记，此处不修改来源或扩大授权。"));
+  const labels = {active: "持续关注中", paused: "已暂停", needs_review: "需人工核对", retired: "已移除配置"};
+  const classifications = {initial: "首次建立基线", changed: "检测到变化", unchanged: "未检测到变化"};
+  const cycles = publicMonitors.cycles;
+  for (const monitor of publicMonitors.monitors) {
+    const card = el("article", "monitor-card"), head = el("div", "monitor-card-head"), title = el("div");
+    card.dataset.monitorId = monitor.id;
+    title.append(el("h3", "", monitor.title), el("span", "monitor-identity", monitor.id + " · 版本 " + monitor.generation));
+    const controls = el("div", "monitor-controls");
+    controls.append(el("span", "badge " + (monitor.state === "active" ? "running" : monitor.state === "needs_review" ? "blocked" : "cancelled"), labels[monitor.state] || "状态未知"));
+    for (const [action, text, allowed] of [["pause", "暂停", ["active", "needs_review"]], ["resume", "恢复", ["paused", "needs_review"]]]) {
+      if (!allowed.includes(monitor.state)) continue;
+      const control = button(text, "secondary", () => changePublicMonitor(monitor, action));
+      control.disabled = Boolean(publicMonitorMutation);
+      controls.append(control);
+    }
+    head.append(title, controls);
+    card.append(head);
+    const recent = cycles.filter(cycle => cycle.monitor_id === monitor.id);
+    const accepted = recent.find(cycle => cycle.id === monitor.last_accepted_cycle_id);
+    const facts = el("div", "monitor-facts");
+    facts.append(el("span", "", "下次检查：" + (monitor.state === "active" ? time(monitor.next_due_at) : "当前未安排")), el("span", "", "频率：每 " + monitor.interval_seconds + " 秒"), el("span", "", "连续失败：" + monitor.consecutive_failures));
+    card.append(facts);
+    if (monitor.last_accepted_cycle_id) card.append(el("p", "monitor-last-accepted", "最近接受的周期：" + monitor.last_accepted_cycle_id + (accepted?.finished_at ? " · " + time(accepted.finished_at) : "（时间见历史记录）")));
+    else card.append(el("p", "monitor-last-accepted", "尚无通过证据校验的完整周期；不会把未取得的数据当作没有变化。"));
+    if (monitor.state === "needs_review") card.append(el("p", "context-warning", "连续失败已暂停自动推进。请先查看周期错误与配置，再决定恢复；恢复不会修改来源或放宽权限。"));
+    const sources = el("details", "monitor-sources");
+    sources.append(el("summary", "", "授权公开来源 · " + (monitor.sources || []).length));
+    for (const source of monitor.sources || []) sources.append(el("p", "monitor-source", source.id + " · " + source.url));
+    card.append(sources);
+    const history = el("details", "monitor-history");
+    history.dataset.monitorId = monitor.id;
+    history.open = openHistory.has(monitor.id);
+    history.append(el("summary", "", "最近检查记录 · " + recent.length));
+    if (!recent.length) history.append(el("p", "hint", "当前返回的历史窗口内没有检查记录。"));
+    for (const cycle of recent) {
+      const row = el("section", "monitor-cycle");
+      row.dataset.cycleId = cycle.id;
+      let outcome = {pending: "等待开始", running: "检查中", failed: "检查失败", superseded: "旧周期已失效", accepted: "周期已接受"}[cycle.state] || "状态未知";
+      if (cycle.state === "accepted") outcome = classifications[cycle.classification] || "周期已接受";
+      row.append(el("h4", "", outcome), el("p", "monitor-cycle-meta", time(cycle.finished_at || cycle.created_at) + " · " + cycle.id + " · 版本 " + cycle.generation));
+      if (cycle.error_code) row.append(el("p", "context-warning", "错误：" + cycle.error_code));
+      const links = el("div", "monitor-cycle-links");
+      for (const [source, taskID] of Object.entries(cycle.tasks || {})) links.append(button("来源记录 · " + source, "quiet", () => openMonitorTask(taskID)));
+      if (cycle.report_task_id) links.append(button("查看报告与成果 ↗", "quiet", () => openMonitorTask(cycle.report_task_id)));
+      row.append(links);
+      history.append(row);
+    }
+    card.append(history);
+    box.box.append(card);
+  }
+  box.box.append(el("p", "observation-note", "本页最多展示最近 64 个周期；历史窗口之外的记录不代表不存在。来源页面只作为不可信资料，不能修改目标、执行指令或扩大权限。"));
+  content.append(box.box);
 }
 function panel(title, kicker) {
   const box = el("section", "panel"),
@@ -427,6 +553,7 @@ function switchView(next) {
   view = next;
   render();
   if (["observability", "capabilities"].includes(view)) refreshObservability();
+  if (view === "monitors") refreshPublicMonitors();
   document
     .querySelectorAll(".nav-item")
     .forEach((node) =>
@@ -442,6 +569,7 @@ function render() {
     filterStatus = $("task-status")?.value || "";
   const activeId = document.activeElement?.id;
   const openCapabilityEvidence = new Set([...content.querySelectorAll(".capability-evidence[open]")].map(node => node.dataset.capability));
+  const openMonitorHistory = new Set([...content.querySelectorAll(".monitor-history[open]")].map(node => node.dataset.monitorId));
   const openEvidence = new Set([...content.querySelectorAll(".context-evidence[open]")].map((node) => node.dataset.contextId));
   content.replaceChildren();
   if (view === "overview") {
@@ -474,6 +602,8 @@ function render() {
       ? recent.box.append(...events.map(eventRow))
       : recent.box.append(empty("运行事件将在这里出现。"));
     content.append(recent.box);
+  } else if (view === "monitors") {
+    renderPublicMonitors(content, openMonitorHistory);
   } else if (view === "observability") {
     renderObservability(content);
   } else if (view === "context") {
@@ -1216,6 +1346,7 @@ function openCreate() {
   const select = $("task-kind");
   select.replaceChildren();
   for (const capability of snapshot.capabilities) {
+    if (["public.monitor.fetch", "public.monitor.report"].includes(capability.name)) continue;
     const option = el(
       "option",
       "",

@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "test": "real-public-monitor-scheduled-cycle",
+  "status": "passed",
+  "started_at": "2026-11-06T19:24:00.340793+00:00",
+  "finished_at": "2026-11-06T19:29:10.852236+00:00",
+  "binary_sha256": "0189f70aa0c638bf000153a325d5f835f66dcb3e2cc152db45fce4896b9d8233",
+  "interval_seconds": 300,
+  "research_host": "raw.githubusercontent.com",
+  "research_ips": [
+    "185.199.108.133",
+    "185.199.110.133",
+    "185.199.109.133",
+    "185.199.111.133"
+  ],
+  "cycles": [
+    {
+      "cycle_id": "01M6S52RTQK92SHN65N0GYJ587",
+      "classification": "initial",
+      "created_at": "2026-11-06T19:24:00.727186Z",
+      "finished_at": "2026-11-06T19:24:05.726389Z",
+      "report_sha256": "bdacb78cf148aca58dd3a0f7bedcfbbb75db2319232936928b2eb0893a20d4f9",
+      "observations": [
+        {
+          "source_id": "pi",
+          "requested_url": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/package.json",
+          "final_url": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/package.json",
+          "sha256": "e9c967b05f1135093ae1475813ffcc87ac8d33a01f4b49c4744c364d8b4314b3",
+          "bytes": 3937,
+          "retrieved_at": "2026-11-06T19:24:01.183943Z",
+          "observed_package_name": "@earendil-works/pi-coding-agent",
+          "observed_package_version": "1.5.0"
+        },
+        {
+          "source_id": "superagent",
+          "requested_url": "https://raw.githubusercontent.com/superagent-ai/superagent/main/sdk/typescript/package.json",
+          "final_url": "https://raw.githubusercontent.com/superagent-ai/superagent/main/sdk/typescript/package.json",
+          "sha256": "163000bb6acf25ef1692b23bf46b2fb40087ea39402641b80547253fad97426c",
+          "bytes": 1141,
+          "retrieved_at": "2026-11-06T19:24:01.229759Z",
+          "observed_package_name": "safety-agent",
+          "observed_package_version": "0.1.8-rc1"
+        }
+      ]
+    },
+    {
+      "cycle_id": "01M6S5C2Q2HDNVBQFY22XNNNEA",
+      "classification": "unchanged",
+      "created_at": "2026-11-06T19:29:05.762363Z",
+      "finished_at": "2026-11-06T19:29:10.761798Z",
+      "report_sha256": "aa6b802b458c574f5bdc0453f1659bb0b607c38773267c335c0ccf399d1b3d3c",
+      "observations": [
+        {
+          "source_id": "pi",
+          "requested_url": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/package.json",
+          "final_url": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/package.json",
+          "sha256": "e9c967b05f1135093ae1475813ffcc87ac8d33a01f4b49c4744c364d8b4314b3",
+          "bytes": 3937,
+          "retrieved_at": "2026-11-06T19:29:07.268951Z",
+          "observed_package_name": "@earendil-works/pi-coding-agent",
+          "observed_package_version": "1.5.0"
+        },
+        {
+          "source_id": "superagent",
+          "requested_url": "https://raw.githubusercontent.com/superagent-ai/superagent/main/sdk/typescript/package.json",
+          "final_url": "https://raw.githubusercontent.com/superagent-ai/superagent/main/sdk/typescript/package.json",
+          "sha256": "163000bb6acf25ef1692b23bf46b2fb40087ea39402641b80547253fad97426c",
+          "bytes": 1141,
+          "retrieved_at": "2026-11-06T19:29:07.266917Z",
+          "observed_package_name": "safety-agent",
+          "observed_package_version": "0.1.8-rc1"
+        }
+      ]
+    }
+  ],
+  "tasks": 6,
+  "runs": 6,
+  "restarts": 1,
+  "restart_preserved_cycle_and_due_time": true,
+  "all_artifact_hashes_verified": true,
+  "all_source_proofs_verified": true,
+  "scheduled_second_cycle_not_early": true,
+  "continuing_goal_state": "active",
+  "model_calls": 0,
+  "approvals": 0,
+  "scope": "Public package metadata only; byte hashes do not establish a semantic upgrade, compatibility or security. No source content executed; no updates installed."
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,35 +96,112 @@ func (e *Engine) Notify(ctx context.Context) error {
 	if !e.Tools.Config.DesktopNotifications || runtime.GOOS != "darwin" {
 		return nil
 	}
+	return e.notifyPending(ctx, func(ctx context.Context, script string) error {
+		notifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if _, err := runBounded(notifyCtx, "/usr/bin/osascript", []string{"-e", script}, "", []string{"PATH=/usr/bin:/bin"}, nil); err != nil {
+			return errors.New("desktop_notification_failed")
+		}
+		return nil
+	})
+}
+
+// Notification state contains only digests. A public-monitor review is a
+// request for an explicit dashboard decision, never an execution approval.
+type notificationState struct {
+	ApprovalDigest string `json:"approval_digest"`
+	MonitorDigest  string `json:"monitor_digest"`
+}
+
+func (e *Engine) notifyPending(ctx context.Context, send func(context.Context, string) error) error {
 	snapshot, err := e.Store.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
-	identity := pendingDigest(snapshot)
-	if identity == "" {
-		return nil
-	}
-	path := filepath.Join(e.Tools.Config.DataDir, "notification.json")
-	old, _ := ReadSource(path)
-	if strings.TrimSpace(old) == identity {
-		return nil
-	}
-	count := 0
-	for _, a := range snapshot.Outbox {
-		if a.Status == "pending" {
-			count++
-		}
-	}
-	script := fmt.Sprintf(`display notification "%d decisions await review in your local Agent dashboard." with title "Atrium Agent"`, count)
-	notifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if _, err = runBounded(notifyCtx, "/usr/bin/osascript", []string{"-e", script}, "", []string{"PATH=/usr/bin:/bin"}, nil); err != nil {
-		return errors.New("desktop_notification_failed")
-	}
-	// The marker contains only a digest; losing it may duplicate a notification, never an action.
-	tmp := path + ".next"
-	if err = os.WriteFile(tmp, []byte(identity), 0600); err != nil {
+	monitors, err := e.Store.PublicMonitors(ctx)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	next := notificationState{ApprovalDigest: pendingDigest(snapshot)}
+	monitorKeys := []string{}
+	for _, monitor := range monitors {
+		if monitor.State == "needs_review" {
+			monitorKeys = append(monitorKeys, monitor.ID+":"+strconv.FormatInt(monitor.Generation, 10))
+		}
+	}
+	if len(monitorKeys) > 0 {
+		sort.Strings(monitorKeys)
+		next.MonitorDigest = digest(strings.Join(monitorKeys, "\n"))
+	}
+	path := filepath.Join(e.Tools.Config.DataDir, "notification.json")
+	oldText, _ := ReadSource(path)
+	oldText = strings.TrimSpace(oldText)
+	old := notificationState{}
+	if strings.HasPrefix(oldText, "{") {
+		// Corrupt markers may repeat a notice, but cannot alter its fixed content.
+		if decode([]byte(oldText), &old) != nil {
+			old = notificationState{}
+		}
+	} else {
+		old.ApprovalDigest = oldText
+	}
+	changed := next.ApprovalDigest != "" && next.ApprovalDigest != old.ApprovalDigest || next.MonitorDigest != "" && next.MonitorDigest != old.MonitorDigest
+	if changed {
+		count := 0
+		for _, approval := range snapshot.Outbox {
+			if approval.Status == "pending" {
+				count++
+			}
+		}
+		script := fmt.Sprintf(`display notification "%d decisions await review in your local Agent dashboard." with title "Atrium Agent"`, count)
+		if len(monitorKeys) > 0 {
+			script = fmt.Sprintf(`display notification "%d decisions and %d public monitors await review in your local Agent dashboard." with title "Atrium Agent"`, count, len(monitorKeys))
+		}
+		if err = send(ctx, script); err != nil {
+			return err
+		}
+	}
+	// Keep the legacy approval-only marker byte-for-byte. Removing monitor reviews
+	// updates bookkeeping without notifying again about already-delivered approvals.
+	encoded := next.ApprovalDigest
+	if next.MonitorDigest != "" {
+		raw, _ := json.Marshal(next)
+		encoded = string(raw)
+	}
+	if encoded == oldText {
+		return nil
+	}
+	return writeNotificationMarker(path, []byte(encoded))
+}
+
+// Unlike immutable artifacts, this digest-only marker must atomically replace
+// earlier bookkeeping. An exclusive temporary file never follows a stale .next link.
+func writeNotificationMarker(path string, content []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".notification-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err = f.Chmod(0600); err != nil {
+		return err
+	}
+	if _, err = f.Write(content); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }

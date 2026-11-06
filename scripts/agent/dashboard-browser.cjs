@@ -112,6 +112,7 @@ const fs = require("node:fs");
     await page.locator("[data-view=overview]").click();
   }
   await page.getByRole("button", { name: "＋ 新建任务", exact: true }).click();
+  if(await page.locator('#task-kind option[value="public.monitor.fetch"], #task-kind option[value="public.monitor.report"]').count()) throw Error("host-only monitor capability exposed in manual creation");
   await page.locator("#task-title").fill("准备下周家庭日程 · 合成验证");
   await page.locator("#task-kind").selectOption("context.digest");
   await page
@@ -198,6 +199,66 @@ const fs = require("node:fs");
   if (actualObservability.runner_environment?.state !== "unconfigured") throw Error("synthetic daemon must report runner explicitly unconfigured");
   const digestHealth = actualObservability.capability_health?.find(entry => entry.name === "context.digest");
   if (digestHealth?.state !== "succeeded" || !digestHealth.latest?.run_id || !digestHealth.last_success) throw Error("completed synthetic task has no current-policy evidence");
+  // The real authenticated endpoint is checked first; rich states below are
+  // synthetic presentation fixtures and never fetch a public URL or run a model.
+  const monitorResponse = await page.request.get(process.env.ATRIUM_TEST_ORIGIN + "/api/public-monitors", {headers:{Authorization:"Bearer "+token}});
+  if (!monitorResponse.ok()) throw Error("real public-monitor API unavailable");
+  const realMonitors = await monitorResponse.json();
+  if (!Array.isArray(realMonitors.monitors) || !Array.isArray(realMonitors.cycles)) throw Error("invalid real monitor response");
+  const monitorSnapshot = await (await page.request.get(process.env.ATRIUM_TEST_ORIGIN+"/api/snapshot", {headers:{Authorization:"Bearer "+token}})).json();
+  const monitorLinkedTask = monitorSnapshot.tasks.find(task => task.title.includes("准备下周家庭日程"));
+  if(!monitorLinkedTask) throw Error("monitor task link fixture absent");
+  let monitorMode="normal", monitorConflict=false, monitorMutations=[];
+  const monitorFixture={monitors:[
+    {id:"synthetic-monitor",title:"Synthetic continuous <img src=x onerror=alert(1)>",state:"active",generation:7,interval_seconds:300,priority:50,consecutive_failures:0,next_due_at:new Date(Date.now()+300000).toISOString(),last_accepted_cycle_id:"synthetic-changed",sources:[{id:"release",url:"https://example.com/release?literal=<img src=x>"}]},
+    {id:"synthetic-review",title:"Synthetic needs review",state:"needs_review",generation:3,interval_seconds:300,consecutive_failures:3,next_due_at:null,sources:[]},
+    {id:"synthetic-retired",title:"Synthetic retired goal",state:"retired",generation:9,interval_seconds:300,consecutive_failures:0,next_due_at:null,sources:[]}
+  ],cycles:[
+    ...["initial","changed","unchanged"].map(classification=>({id:"synthetic-"+classification,monitor_id:"synthetic-monitor",state:"accepted",classification,generation:7,created_at:new Date().toISOString(),finished_at:new Date().toISOString(),tasks:{release:monitorLinkedTask.id},report_task_id:monitorLinkedTask.id})),
+    {id:"synthetic-failed",monitor_id:"synthetic-monitor",state:"failed",generation:7,error_code:"source_failed",tasks:{},created_at:new Date().toISOString()}
+  ],next_cursor:""};
+  await page.route("**/api/public-monitors**", async route=>{
+    const req=route.request();
+    if(req.method()==="POST") {
+      const body=req.postDataJSON();monitorMutations.push(body);
+      if(monitorConflict) {monitorConflict=false;monitorFixture.monitors[0].generation++;await route.fulfill({status:409,contentType:"application/json",body:'{"error":"state_conflict"}'});return;}
+      if(body.generation!==monitorFixture.monitors[0].generation) throw Error("UI used stale monitor generation");
+      monitorFixture.monitors[0].state=req.url().endsWith("/pause")?"paused":"active";
+      monitorFixture.monitors[0].generation++;
+      await route.fulfill({status:200,contentType:"application/json",body:'{"ok":true}'});return;
+    }
+    if(monitorMode==="error") await route.fulfill({status:503,contentType:"application/json",body:'{"error":"internal_error"}'});
+    else await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(monitorFixture)});
+  });
+  await page.locator("[data-view=monitors]").click();
+  const monitorCard=page.locator('.monitor-card[data-monitor-id="synthetic-monitor"]');
+  await monitorCard.waitFor();
+  if(await page.locator("#content img").count()) throw Error("monitor data interpreted as HTML");
+  if(!(await page.locator("#content").innerText()).includes("一次周期完成不代表长期目标结束")) throw Error("ongoing goal conflated with completed cycle");
+  await monitorCard.locator(".monitor-history summary").click();
+  for(const text of ["首次建立基线","检测到变化","未检测到变化","检查失败"]) if(!(await monitorCard.innerText()).includes(text)) throw Error("missing monitor classification "+text);
+  await monitorCard.getByRole("button",{name:"查看报告与成果 ↗",exact:true}).first().click();
+  await page.locator("#detail-dialog").waitFor({state:"visible"});
+  if(!(await page.locator("#detail-title").innerText()).includes("准备下周家庭日程")) throw Error("monitor report task did not use existing detail UI");
+  await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
+  await monitorCard.getByRole("button",{name:"暂停",exact:true}).click();
+  await monitorCard.getByRole("button",{name:"恢复",exact:true}).waitFor();
+  if(monitorMutations[0].generation!==7) throw Error("pause not generation-bound");
+  monitorConflict=true;
+  await monitorCard.getByRole("button",{name:"恢复",exact:true}).click();
+  await page.locator("#notice").getByText(/状态已变化/).waitFor();
+  if(!(await monitorCard.innerText()).includes("已暂停")) throw Error("conflicted resume applied optimistically");
+  await monitorCard.getByRole("button",{name:"恢复",exact:true}).click();
+  await monitorCard.getByRole("button",{name:"暂停",exact:true}).waitFor();
+  if(await page.locator('.monitor-card[data-monitor-id="synthetic-retired"] button').count()) throw Error("retired monitor has controls");
+  await page.setViewportSize({width:390,height:844});
+  if(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)) throw Error("monitor mobile overflow");
+  if(process.env.ATRIUM_SCREENSHOTS) await page.screenshot({path:process.env.ATRIUM_SCREENSHOTS+"/monitors-mobile.png",fullPage:true,animations:"disabled"});
+  await page.setViewportSize({width:1440,height:1000});
+  monitorMode="error";await refreshPage();
+  await page.getByText(/无法获取持续目标/).waitFor();
+  if(await page.locator(".monitor-card").count()) throw Error("monitor fetch error retained stale cards");
+  await page.unroute("**/api/public-monitors**");
   await page.locator("[data-view=observability]").click();
   await page.getByRole("heading", { name: "最近一次采样", exact: true }).waitFor();
   let observationText = await page.locator("#content").innerText();
@@ -521,9 +582,29 @@ const fs = require("node:fs");
   if (await page.getByRole("heading", { name: "最近一次采样", exact: true }).count()) throw Error("observation cache survived lock");
   await page.locator("#lock-mobile").click();
   await page.unroute("**/api/observability");
+  await page.locator("#token").fill(token);
+  await page.getByRole("button",{name:"连接 →",exact:true}).click();
+  await page.locator("#workspace").waitFor({state:"visible"});
+  let releaseMonitors, monitorRequested;
+  const monitorsHeld=new Promise(resolve=>{releaseMonitors=resolve;});
+  const monitorsStarted=new Promise(resolve=>{monitorRequested=resolve;});
+  await page.route("**/api/public-monitors**",async route=>{monitorRequested();await monitorsHeld;await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(monitorFixture)});});
+  await page.locator("[data-view=monitors]").click();await monitorsStarted;
+  await page.locator("#lock-mobile").click();releaseMonitors();await page.waitForTimeout(250);
+  if(await page.locator("#content").textContent() || await page.locator(".monitor-card").count()) throw Error("late monitor response repopulated locked console");
+  await page.unroute("**/api/public-monitors**");
+  await page.route("**/api/public-monitors**",route=>route.fulfill({status:503,contentType:"application/json",body:'{"error":"internal_error"}'}));
+  await page.locator("#token").fill(token);await page.getByRole("button",{name:"连接 →",exact:true}).click();await page.locator("#workspace").waitFor({state:"visible"});
+  await page.getByText(/无法获取持续目标/).waitFor();
+  if(await page.locator(".monitor-card").count()) throw Error("previous-session monitor cache survived reconnect");
+  await page.locator("#lock-mobile").click();await page.unroute("**/api/public-monitors**");
   if (errors.length) throw Error(JSON.stringify(errors));
   console.log(
     JSON.stringify({
+      publicMonitorsAPI: true,
+      publicMonitorsPresentationAndGeneration: true,
+      publicMonitorsLockRace: true,
+      publicMonitorsMobile: true,
       desktop: true,
       mobile: true,
       horizontalOverflow: false,

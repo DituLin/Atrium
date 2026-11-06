@@ -77,6 +77,79 @@ class BackupTests(unittest.TestCase):
         self.addCleanup(db.close)
         self.assertEqual(db.execute('SELECT task_id,checked FROM agent_delivery_queue').fetchall(), [('synthetic-task', 7)])
 
+    def seed_public_monitor_history(self, state, retired=False):
+        """Synthetic durable records, not evidence of an executed network request."""
+        stamp = '2026-01-02T03:04:05Z'
+        next_due = None if retired else '2099-01-02T03:04:05Z'
+        cycle_id = '00000000000000000000000007'
+        monitor_id = 'synthetic-backup-monitor'
+        source_id = 'fixture'
+        source_url = 'https://example.org/synthetic-backup-source'
+        content = b'Synthetic public source fixture; no request was executed.\n'
+        report = b'Synthetic persisted monitor report fixture; not a live-source verification.\n'
+        artifacts = []
+        for raw, media in ((content, 'text/plain'), (report, 'text/markdown')):
+            digest = hashlib.sha256(raw).hexdigest()
+            path = state / 'artifacts' / (digest + '.txt')
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            artifacts.append({'path': path.name, 'sha256': digest, 'bytes': len(raw), 'media_type': media})
+        fetch_id, report_id = 'synthetic-monitor-fetch', 'synthetic-monitor-report'
+        evidence = {'source_id': source_id, 'task_id': fetch_id, 'run_id': fetch_id + '-run', 'requested_url': source_url, 'final_url': source_url, 'sha256': artifacts[0]['sha256'], 'bytes': len(content), 'retrieved_at': stamp, 'artifact': artifacts[0]}
+        proof = {'schema': 1, 'monitor_id': monitor_id, 'generation': 7, 'cycle_id': cycle_id, 'sources': [evidence], 'coverage_complete': True}
+        fetch_data = {'schema': 1, 'monitor_id': monitor_id, 'generation': 7, 'cycle_id': cycle_id, 'source_id': source_id, 'requested_url': source_url, 'final_url': source_url, 'source_sha256': artifacts[0]['sha256'], 'source_bytes': len(content), 'retrieved_at': stamp, 'truncated': False}
+        monitor = {'id': monitor_id, 'title': 'Synthetic backup fixture', 'sources': [{'id': source_id, 'url': source_url}], 'interval_seconds': 21600, 'priority': 40, 'generation': 7, 'revision': 'a' * 64, 'state': 'retired' if retired else 'active', 'last_accepted_cycle_id': cycle_id, 'next_due_at': next_due, 'consecutive_failures': 0, 'baseline': {source_id: evidence}, 'created_at': stamp, 'updated_at': stamp}
+        cycle = {'id': cycle_id, 'monitor_id': monitor_id, 'generation': 7, 'revision': monitor['revision'], 'state': 'accepted', 'tasks': {source_id: fetch_id}, 'report_task_id': report_id, 'previous': {}, 'accepted': {source_id: evidence}, 'report_artifact': artifacts[1], 'classification': 'initial', 'created_at': stamp, 'finished_at': stamp}
+        with sqlite3.connect(state / 'agent.db') as db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS agent_public_monitors(id TEXT PRIMARY KEY,body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE IF NOT EXISTS agent_public_monitor_cycles(id TEXT PRIMARY KEY,monitor_id TEXT NOT NULL REFERENCES agent_public_monitors(id),state TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE IF NOT EXISTS agent_public_monitor_tasks(cycle_id TEXT NOT NULL REFERENCES agent_public_monitor_cycles(id) ON DELETE CASCADE,source_id TEXT NOT NULL,task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(id),PRIMARY KEY(cycle_id,source_id));
+            ''')
+            columns = {row[1] for row in db.execute('PRAGMA table_info(agent_tasks)')}
+            for identifier, kind, artifact, data, deps, suffix in ((fetch_id, 'public.monitor.fetch', artifacts[0], fetch_data, [], ':fetch:' + source_id), (report_id, 'public.monitor.report', artifacts[1], proof, [fetch_id], ':report')):
+                task_input = {'monitor_id': monitor_id, 'generation': 7, 'cycle_id': cycle_id}
+                if kind.endswith('.fetch'):
+                    task_input['source_id'] = source_id
+                result = {'summary': 'Synthetic durable backup fixture', 'artifacts': [artifact], 'data': data}
+                task = {'id': identifier, 'run_id': identifier + '-run', 'kind': kind, 'status': 'succeeded', 'title': 'Synthetic monitor backup fixture', 'input': task_input, 'source_key': 'public-monitor:' + cycle_id + suffix, 'dependencies': deps, 'priority': 40, 'category': 'research', 'level': 1 if kind.endswith('.fetch') else 3, 'risk': 'read' if kind.endswith('.fetch') else 'local', 'attempts': 1, 'max_attempts': 3, 'created_at': stamp, 'updated_at': stamp, 'available_at': stamp, 'version': 3, 'result': result}
+                if 'source_key' in columns:
+                    db.execute('INSERT INTO agent_tasks(id,source_key,spec_digest,body) VALUES(?,?,?,?)', (identifier, task['source_key'], 'b' * 64, json.dumps(task)))
+                else:
+                    db.execute('INSERT INTO agent_tasks(id,body) VALUES(?,?)', (identifier, json.dumps(task)))
+                run = {'id': task['run_id'], 'task_id': identifier, 'worker': 'synthetic-fixture', 'attempt': 1, 'status': 'succeeded', 'started_at': stamp, 'finished_at': stamp, 'result': result}
+                db.execute('INSERT INTO agent_runs(id,body) VALUES(?,?)', (run['id'], json.dumps(run)))
+            db.execute('INSERT INTO agent_public_monitors VALUES(?,?)', (monitor_id, json.dumps(monitor)))
+            db.execute('INSERT INTO agent_public_monitor_cycles VALUES(?,?,?,?)', (cycle_id, monitor_id, 'accepted', json.dumps(cycle)))
+            db.executemany('INSERT INTO agent_public_monitor_tasks VALUES(?,?,?)', [(cycle_id, source_id, fetch_id), (cycle_id, '', report_id)])
+        return monitor, cycle, artifacts
+
+    def test_public_monitor_baseline_schedule_bindings_and_artifacts_round_trip(self):
+        with sqlite3.connect(self.state / 'agent.db') as db:
+            db.execute('UPDATE agent_meta SET version=3')
+        monitor, cycle, artifacts = self.seed_public_monitor_history(self.state)
+        tables = ('agent_public_monitors', 'agent_public_monitor_cycles', 'agent_public_monitor_tasks', 'agent_tasks', 'agent_runs')
+        with sqlite3.connect(self.state / 'agent.db') as db:
+            expected = {table: db.execute('SELECT * FROM ' + table + ' ORDER BY 1,2').fetchall() for table in tables}
+        original_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.state / 'artifacts').iterdir()}
+        self.tool.backup_state(self.state, self.out)
+        self.tool.restore_state(self.out, self.restored)
+        for root in (self.state, self.out, self.restored):
+            with sqlite3.connect(root / 'agent.db') as db:
+                self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+                self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+                for table in tables:
+                    self.assertEqual(db.execute('SELECT * FROM ' + table + ' ORDER BY 1,2').fetchall(), expected[table])
+                saved_monitor = json.loads(db.execute('SELECT body FROM agent_public_monitors').fetchone()[0])
+                self.assertEqual(saved_monitor['generation'], 7)
+                self.assertEqual(saved_monitor['next_due_at'], '2099-01-02T03:04:05Z')
+                self.assertEqual(saved_monitor['baseline'], monitor['baseline'])
+                self.assertEqual(saved_monitor['last_accepted_cycle_id'], cycle['id'])
+            for name, digest in original_hashes.items():
+                self.assertEqual(hashlib.sha256((root / 'artifacts' / name).read_bytes()).hexdigest(), digest)
+        self.assertEqual(len(artifacts), 2)
+        self.assertEqual((self.state / 'artifacts' / (self.digest + '.txt')).read_bytes(), self.content)
+
     def test_credentials_logs_and_source_paths_are_excluded(self):
         self.tool.backup_state(self.state, self.out)
         self.assertFalse((self.out / 'dashboard.token').exists())
@@ -308,6 +381,10 @@ class BackupTests(unittest.TestCase):
             owner = seed.execute('SELECT owner_id FROM agent_runner_identity WHERE id=1').fetchone()[0]
             job = {'job_id':'atrium-00000000000000000000000001','run_id':'synthetic-runner-run','task_id':'synthetic-runner-task','owner_id':owner,'request_sha256':'a'*64,'profile_digest':'b'*64,'image_digest':'c'*64,'state':'closed','reserved_at':'2026-01-01T00:00:00Z','deadline_at':'2026-01-01T00:01:00Z','finished_at':'2026-01-01T00:00:10Z','outcome':'recovered'}
             seed.execute('INSERT INTO agent_runner_jobs VALUES(?,?,?,?,?)',(job['job_id'],job['run_id'],'closed',job['deadline_at'],json.dumps(job)))
+        # Seed only retired synthetic monitor history; no URL is configured or
+        # requested. Live workflow acceptance is covered by its separate E2E.
+        monitor_fixture, cycle_fixture, monitor_artifacts = self.seed_public_monitor_history(source, retired=True)
+        before = request(origin, token, '/api/snapshot')
         packaged = self.root / 'real-backup'
         manifest = self.tool.backup_state(source, packaged)
         self.assertGreaterEqual(manifest['database']['runs'], 1)
@@ -321,7 +398,7 @@ class BackupTests(unittest.TestCase):
         snapshot_db = sqlite3.connect(packaged / 'agent.db')
         restored_db = sqlite3.connect(restored / 'agent.db')
         try:
-            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs', 'agent_runner_identity', 'agent_runner_jobs'):
+            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs', 'agent_runner_identity', 'agent_runner_jobs', 'agent_public_monitors', 'agent_public_monitor_cycles', 'agent_public_monitor_tasks'):
                 saved = snapshot_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
                 self.assertTrue(saved)
                 self.assertEqual(restored_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), saved)
@@ -340,6 +417,14 @@ class BackupTests(unittest.TestCase):
         original = next(task for task in before['tasks'] if task['id'] == task_id)
         recovered = next(task for task in after['tasks'] if task['id'] == task_id)
         self.assertEqual(recovered['result'], original['result'])
+        monitor_report = request('http://127.0.0.1:' + str(new_port), new_token, '/api/public-monitors')
+        self.assertEqual(monitor_report['monitors'], [monitor_fixture])
+        self.assertEqual(monitor_report['cycles'], [cycle_fixture])
+        for artifact in monitor_artifacts:
+            for root in (source, packaged, restored):
+                raw = (root / 'artifacts' / artifact['path']).read_bytes()
+                self.assertEqual(len(raw), artifact['bytes'])
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), artifact['sha256'])
         self.assertEqual(len(after['context']), 3)
         self.assertEqual({item['text'] for item in after['context']}, {item['text'] for item in before['context']})
         self.assertTrue(any(item['state'] == 'completed' for item in after['context']))

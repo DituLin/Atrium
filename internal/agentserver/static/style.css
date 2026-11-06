@@ -921,3 +921,18 @@ summary {
 
 .runner-environment { margin-bottom: 24px; }
 .runner-version { overflow-wrap: anywhere; }
+
+.monitor-card { padding:24px 26px; border-bottom:1px solid var(--line); min-width:0; }
+.monitor-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; }
+.monitor-card-head h3 { margin:0 0 9px; font-size:17px; line-height:1.6; overflow-wrap:anywhere; }
+.monitor-identity,.monitor-cycle-meta { color:var(--muted); font-size:10px; overflow-wrap:anywhere; }
+.monitor-controls { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:8px; flex-shrink:0; }
+.monitor-controls button { padding:7px 12px; font-size:11px; }
+.monitor-facts { display:flex; flex-wrap:wrap; gap:8px 24px; margin:20px 0 12px; font-size:12px; color:var(--muted); }
+.monitor-last-accepted,.monitor-source { font-size:11px; line-height:1.8; overflow-wrap:anywhere; color:var(--muted); }
+.monitor-sources summary,.monitor-history summary { font-size:12px; line-height:1.8; }
+.monitor-cycle { margin:20px 0 0 4px; padding:0 0 0 18px; border-left:2px solid var(--line); }
+.monitor-cycle h4 { font-size:13px; margin:0 0 8px; }
+.monitor-cycle-links { display:flex; flex-wrap:wrap; gap:8px 18px; }
+.monitor-cycle-links button { overflow-wrap:anywhere; text-align:left; }
+@media(max-width:700px) { .monitor-card { padding:20px 16px; } .monitor-card-head { display:block; } .monitor-controls { justify-content:flex-start; margin-top:14px; } .monitor-facts { display:grid; gap:10px; } }

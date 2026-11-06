@@ -1,0 +1,23 @@
+{
+  "research_hosts": [
+    "raw.githubusercontent.com"
+  ],
+  "public_monitors": [
+    {
+      "id": "agent-ecosystem",
+      "title": "Public Agent package metadata / 公开 Agent 包元数据",
+      "sources": [
+        {
+          "id": "pi",
+          "url": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/package.json"
+        },
+        {
+          "id": "superagent",
+          "url": "https://raw.githubusercontent.com/superagent-ai/superagent/main/sdk/typescript/package.json"
+        }
+      ],
+      "interval_seconds": 21600,
+      "priority": 40
+    }
+  ]
+}

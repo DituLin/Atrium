@@ -234,3 +234,106 @@ func TestRunnerReviewRootPolicyDriftPreservesReservationWithoutControllerCall(t 
 		require.True(t, os.IsNotExist(err), "controller was invoked across policy drift: %v", err)
 	}
 }
+
+// Lifecycle pre-claim admission remains separate work: these checks only recover
+// durable reservations whose originating execution can no longer be live.
+func reserveReviewRunnerJob(t *testing.T, e *Engine, ttl time.Duration) (agentcore.Task, agentcore.RunnerJob) {
+	t.Helper()
+	ctx := context.Background()
+	task, _, err := e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "development.test", Title: "Synthetic lifecycle test", SourceKey: "lifecycle-test", Input: json.RawMessage(`{"repository_id":"synthetic","profile_id":"go-stdlib-v1"}`)})
+	require.NoError(t, err)
+	active, err := e.Store.Claim(ctx, "synthetic-worker", ttl)
+	require.NoError(t, err)
+	require.NotNil(t, active)
+	require.Equal(t, task.ID, active.ID)
+	job, err := e.Store.ReserveRunnerJob(ctx, active.ID, active.LeaseToken, agentcore.RunnerJobSpec{RequestSHA256: digest("synthetic payload"), ProfileDigest: e.Tools.Config.RunnerFingerprint, ImageDigest: strings.Repeat("a", 64), TimeoutSeconds: 600})
+	require.NoError(t, err)
+	return *active, job
+}
+func TestRunnerReviewPeriodicRecoveryBeforeDeadlineForTerminalOwner(t *testing.T) {
+	for _, status := range []string{"failed", "cancelled", "succeeded"} {
+		t.Run(status, func(t *testing.T) {
+			e := reviewRunnerFixture(t)
+			ctx := context.Background()
+			task, job := reserveReviewRunnerJob(t, e, time.Minute)
+			switch status {
+			case "failed":
+				require.NoError(t, e.Store.Fail(ctx, task.ID, task.LeaseToken, "synthetic_controller_busy", false))
+			case "cancelled":
+				require.NoError(t, e.Store.Cancel(ctx, task.ID))
+			case "succeeded":
+				require.NoError(t, e.Store.Complete(ctx, task.ID, task.LeaseToken, agentcore.Result{Summary: "synthetic terminal owner"}))
+			}
+			require.True(t, time.Now().Before(job.DeadlineAt))
+			next, _, err := e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "context.digest", Title: "Unrelated work", SourceKey: "unrelated-after-recovery", Input: json.RawMessage(`{"text":"synthetic"}`)})
+			require.NoError(t, err)
+			require.NoError(t, e.recoverRunnerJobs(ctx, false))
+			closed, err := e.Store.RunnerJob(ctx, job.JobID)
+			require.NoError(t, err)
+			require.Equal(t, "closed", closed.State)
+			owner, err := e.Store.Get(ctx, task.ID)
+			require.NoError(t, err)
+			require.Equal(t, status, owner.Status)
+			require.Equal(t, 1, owner.Attempts)
+			claimed, err := e.Store.Claim(ctx, "other-worker", time.Minute)
+			require.NoError(t, err)
+			require.NotNil(t, claimed)
+			require.Equal(t, next.ID, claimed.ID)
+			calls, err := os.ReadFile(filepath.Join(e.Tools.Config.RunnerRoot, "calls"))
+			require.NoError(t, err)
+			require.Equal(t, 1, strings.Count(string(calls), `"operation": "recover"`))
+			require.NotContains(t, string(calls), `"operation": "run"`)
+			require.Contains(t, string(calls), `"has_payload": false`)
+		})
+	}
+}
+func TestRunnerReviewPeriodicRecoverySkipsLiveLeaseAndKeepsUnknownCleanup(t *testing.T) {
+	e := reviewRunnerFixture(t)
+	ctx := context.Background()
+	task, job := reserveReviewRunnerJob(t, e, time.Minute)
+	require.NoError(t, e.recoverRunnerJobs(ctx, false))
+	_, err := os.Stat(filepath.Join(e.Tools.Config.RunnerRoot, "calls"))
+	require.True(t, os.IsNotExist(err), "live execution must not receive recovery")
+	active, err := e.Store.RunnerJob(ctx, job.JobID)
+	require.NoError(t, err)
+	require.Equal(t, "active", active.State)
+	require.NoError(t, e.Store.Fail(ctx, task.ID, task.LeaseToken, "synthetic_failed", false))
+	reviewRunnerMode(t, e, "unclean")
+	require.Error(t, e.recoverRunnerJobs(ctx, false))
+	active, err = e.Store.RunnerJob(ctx, job.JobID)
+	require.NoError(t, err)
+	require.Equal(t, "active", active.State)
+	_, _, err = e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "context.digest", Title: "Wait for cleanup", SourceKey: "wait-unknown", Input: json.RawMessage(`{"text":"synthetic"}`)})
+	require.NoError(t, err)
+	claimed, err := e.Store.Claim(ctx, "must-wait", time.Minute)
+	require.NoError(t, err)
+	require.Nil(t, claimed)
+	reviewRunnerMode(t, e, "valid")
+	require.NoError(t, e.recoverRunnerJobs(ctx, false))
+	active, err = e.Store.RunnerJob(ctx, job.JobID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", active.State)
+}
+func TestRunnerReviewPeriodicRecoveryForExpiredLeaseBeforeJobDeadline(t *testing.T) {
+	e := reviewRunnerFixture(t)
+	ctx := context.Background()
+	require.NoError(t, e.Store.Close())
+	clock := time.Now().Add(-2 * time.Second)
+	store, err := agentcore.Open(filepath.Join(e.Tools.Config.DataDir, "agent.db"), agentcore.Options{Capabilities: e.Tools.Config.Capabilities(), Now: func() time.Time { return clock }})
+	require.NoError(t, err)
+	e.Store = store
+	t.Cleanup(func() { store.Close() })
+	task, job := reserveReviewRunnerJob(t, e, time.Second)
+	clock = time.Now()
+	require.True(t, task.LeaseExpiresAt.Before(clock))
+	require.True(t, clock.Before(job.DeadlineAt))
+	require.ErrorIs(t, e.Store.Heartbeat(ctx, task.ID, task.LeaseToken, time.Minute), agentcore.ErrConflict)
+	require.NoError(t, e.recoverRunnerJobs(ctx, false))
+	closed, err := e.Store.RunnerJob(ctx, job.JobID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", closed.State)
+	owner, err := e.Store.Get(ctx, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, "running", owner.Status, "cleanup does not claim, retry or complete the task")
+	require.Equal(t, 1, owner.Attempts)
+}

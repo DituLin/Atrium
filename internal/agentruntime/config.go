@@ -21,37 +21,38 @@ type Source struct {
 	PlanUnstructured bool   `json:"plan_unstructured,omitempty"`
 }
 type Config struct {
-	RunnerRoot           string                       `json:"runner_root,omitempty"`
-	RunnerPythonPath     string                       `json:"runner_python_path,omitempty"`
-	RunnerAdapterPath    string                       `json:"runner_adapter_path,omitempty"`
-	RunnerFingerprint    string                       `json:"-"`
-	DevelopmentSources   map[string]DevelopmentSource `json:"development_sources"`
-	DocumentSources      map[string]string            `json:"document_sources"`
-	ResearchIPs          map[string][]string          `json:"research_ips"`
-	ResearchHosts        []string                     `json:"research_hosts"`
-	NativeParserPath     string                       `json:"native_parser_path"`
-	BrowserChannel       string                       `json:"browser_channel"`
-	BrowserAdapterPath   string                       `json:"browser_adapter_path"`
-	DataDir              string                       `json:"data_dir"`
-	Listen               string                       `json:"listen"`
-	ArtifactDir          string                       `json:"-"`
-	Workspace            string                       `json:"workspace"`
-	Sources              []Source                     `json:"sources"`
-	Workers              int                          `json:"workers"`
-	PollSeconds          int                          `json:"poll_seconds"`
-	TaskTimeoutSeconds   int                          `json:"task_timeout_seconds"`
-	MaxStorageMB         int                          `json:"max_storage_mb"`
-	MaxTasksPerHour      int                          `json:"max_tasks_per_hour"`
-	NodePath             string                       `json:"node_path"`
-	AdapterPath          string                       `json:"adapter_path"`
-	ModelEnvFile         string                       `json:"model_env_file"`
-	MCPConfig            string                       `json:"mcp_config"`
-	PerceiveAtrium       bool                         `json:"perceive_atrium"`
-	DesktopNotifications bool                         `json:"desktop_notifications"`
-	ModelDestination     string                       `json:"-"`
-	ModelFingerprint     string                       `json:"-"`
-	ModelDataPolicy      string                       `json:"model_data_policy"`
-	ModelPlans           bool                         `json:"model_plans"`
+	PublicMonitors       []agentcore.PublicMonitorSpec `json:"public_monitors,omitempty"`
+	RunnerRoot           string                        `json:"runner_root,omitempty"`
+	RunnerPythonPath     string                        `json:"runner_python_path,omitempty"`
+	RunnerAdapterPath    string                        `json:"runner_adapter_path,omitempty"`
+	RunnerFingerprint    string                        `json:"-"`
+	DevelopmentSources   map[string]DevelopmentSource  `json:"development_sources"`
+	DocumentSources      map[string]string             `json:"document_sources"`
+	ResearchIPs          map[string][]string           `json:"research_ips"`
+	ResearchHosts        []string                      `json:"research_hosts"`
+	NativeParserPath     string                        `json:"native_parser_path"`
+	BrowserChannel       string                        `json:"browser_channel"`
+	BrowserAdapterPath   string                        `json:"browser_adapter_path"`
+	DataDir              string                        `json:"data_dir"`
+	Listen               string                        `json:"listen"`
+	ArtifactDir          string                        `json:"-"`
+	Workspace            string                        `json:"workspace"`
+	Sources              []Source                      `json:"sources"`
+	Workers              int                           `json:"workers"`
+	PollSeconds          int                           `json:"poll_seconds"`
+	TaskTimeoutSeconds   int                           `json:"task_timeout_seconds"`
+	MaxStorageMB         int                           `json:"max_storage_mb"`
+	MaxTasksPerHour      int                           `json:"max_tasks_per_hour"`
+	NodePath             string                        `json:"node_path"`
+	AdapterPath          string                        `json:"adapter_path"`
+	ModelEnvFile         string                        `json:"model_env_file"`
+	MCPConfig            string                        `json:"mcp_config"`
+	PerceiveAtrium       bool                          `json:"perceive_atrium"`
+	DesktopNotifications bool                          `json:"desktop_notifications"`
+	ModelDestination     string                        `json:"-"`
+	ModelFingerprint     string                        `json:"-"`
+	ModelDataPolicy      string                        `json:"model_data_policy"`
+	ModelPlans           bool                          `json:"model_plans"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -129,6 +130,9 @@ func (c *Config) Validate() error {
 	if _, err := agenttools.New(agenttools.Config{Sources: c.DocumentSources, ResearchHosts: c.ResearchHosts, ResearchIPs: c.ResearchIPs, NativeParserPath: c.NativeParserPath}); err != nil {
 		return errors.New("invalid document or research configuration")
 	}
+	if err := c.validatePublicMonitors(); err != nil {
+		return err
+	}
 	if err := c.validateDevelopmentSources(); err != nil {
 		return err
 	}
@@ -179,6 +183,8 @@ func (c Config) Capabilities() []agentcore.Capability {
 	}{c.DocumentSources, c.NativeParserPath})
 	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
+		{Name: "public.monitor.fetch", PolicyRef: digest(networkPolicy + ":" + c.publicMonitorFingerprint()), Destination: networkDestination, Risk: "read", MaxLevel: 1, Available: len(c.PublicMonitors) > 0},
+		{Name: "public.monitor.report", PolicyRef: c.publicMonitorFingerprint(), Risk: "local", MaxLevel: 3, Available: len(c.PublicMonitors) > 0},
 		{Name: "development.test", PolicyRef: digest(c.RunnerFingerprint + ":" + c.developmentFingerprint()), Risk: "local", MaxLevel: 3, Available: c.runnerConfigured()},
 		{Name: "development.snapshot", PolicyRef: c.developmentFingerprint(), Risk: "read", MaxLevel: 1, Available: len(c.DevelopmentSources) > 0},
 		{Name: "development.propose", PolicyRef: digest(c.ModelFingerprint + ":" + c.developmentFingerprint()), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.DevelopmentSources) > 0},

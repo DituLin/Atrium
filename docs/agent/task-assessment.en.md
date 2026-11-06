@@ -2,7 +2,7 @@
 
 [中文](task-assessment.md)
 
-The isolated test report `development.test` is L3. An active runner reservation makes other otherwise claimable tasks report `waiting_runner` / `runner_job_active`; only confirmed cleanup clears it, not elapsed time. | English
+The isolated test report `development.test` is L3. An active runner reservation makes other otherwise claimable tasks report `waiting_runner` / `runner_job_active`; only confirmed cleanup clears it, not elapsed time.
 
 A task level describes the deliverable an implemented tool can produce. Its advancement assessment explains whether that task can proceed now. Neither is permission or proof of outcome acceptance. For example, `context.digest` can run entirely automatically while remaining L1 information organization; needing no manual operation does not establish end-to-end completion of a personal goal.
 
@@ -14,6 +14,8 @@ New tasks derive their category and level from a fixed host tool contract. A cal
 |---|---|---|---|
 | `context.digest` | `context` | `understand` | L1 |
 | `research.fetch`, `browser.inspect` | `research` | `collect` | L1 |
+| `public.monitor.fetch` | `research` | `collect` | L1 |
+| `public.monitor.report` | `research` | `produce` | L3 |
 | `document.extract` | `document` | `collect` | L1 |
 | `repo.inspect` | `repository` | `collect` | L1 |
 | `atrium.snapshot` | `context` | `collect` | L1 |
@@ -25,6 +27,8 @@ New tasks derive their category and level from a fixed host tool contract. A cal
 | `delivery.review` | `delivery` | `human_review` | L4 |
 
 L1 collects, organizes or extracts explicit material; L2 provides bounded analysis and plans; L3 produces intermediate artifacts. The current L4 implementation covers only local delivery with human confirmation after complete artifacts are prepared. **No built-in tool defaults to L5**: no current task type proves personal-goal completion, autonomous result verification and final business delivery together.
+
+The two public-monitor tasks are created only by the host for registered ongoing goals; model plans and the manual task endpoint cannot create them. `public.monitor.fetch` reads a public source bound to the current goal generation. `public.monitor.report` verifies all source artifacts and produces a local report. A cycle becomes `accepted` only after its complete evidence and report are accepted again; this neither promotes a task to L5 nor ends the ongoing goal. Task `finished` and cycle `accepted` are different states. See [ongoing public-source monitoring](public-monitoring.en.md) for cycle state, change evidence and pause/resume controls.
 
 A new task requesting a `requested_level` below the tool's actual scope is rejected. Draft generation cannot simply be labeled L1 while proceeding unchanged. A capability ceiling below the required scope also rejects new tasks and prevents existing pending tasks from executing; approval or retry cannot bypass it. Already running work retains its original approved scope.
 
@@ -81,7 +85,7 @@ The implementation explicitly retains these gaps:
 - Fetching, extraction and snapshots do not establish source truth, research coverage or semantic completeness.
 - A successful plan does not imply successful child tasks or goal completion.
 - Saving a draft does not establish factual correctness or user acceptance.
-- Development candidates receive static checks of structure, base hashes, patches and bundles. The daemon does not compile, test or apply them to the original repository.
+- `development.propose` performs static checks of structure, base hashes, patches and bundles. Explicitly configured `development.test` can separately execute a fixed offline Go test command in the isolated VM. Passing does not establish complete coverage or goal completion, and does not apply changes to the original repository.
 - A local delivery receipt establishes neither upstream content correctness nor external sending or publishing.
 
 `ready` still carries runtime uncertainty. Assessment does not reread files or credentials, check current artifact bytes on disk, probe networks, run models or reserve a worker. It also does not prove that the global perception barrier or storage admission checks have passed. Eligible tasks include `runtime_preflight_not_evaluated`. Claiming rechecks database conditions; the runtime prevents new claims during perception or while safe recovery from failed perception remains incomplete. Actual execution can still fail afterward.

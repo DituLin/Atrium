@@ -188,8 +188,22 @@ func (e *Engine) recoverRunnerJobs(ctx context.Context, all bool) error {
 		return err
 	}
 	for _, job := range jobs {
-		if !all && time.Now().Before(job.DeadlineAt) {
-			continue
+		// Capture time before reading the owner. A lease that was already expired
+		// at that boundary cannot be renewed by Heartbeat; a formerly live
+		// snapshot must not become eligible merely while this read is delayed.
+		now := time.Now()
+		if !all && now.Before(job.DeadlineAt) {
+			owner, ownerErr := e.Store.Get(ctx, job.TaskID)
+			if ownerErr != nil || owner.ID != job.TaskID || owner.Kind != "development.test" || owner.RunID != job.RunID {
+				return errors.New("development_runner_cleanup_unconfirmed")
+			}
+			eligible := owner.Status == "failed" || owner.Status == "cancelled" || owner.Status == "succeeded"
+			if owner.Status == "running" && owner.LeaseExpiresAt != nil && !now.Before(*owner.LeaseExpiresAt) {
+				eligible = true
+			}
+			if !eligible {
+				continue
+			}
 		}
 		if e.Tools.Config.RunnerRoot == "" {
 			return errors.New("development_runner_recovery_unconfigured")
