@@ -1,0 +1,39 @@
+{
+  "date": "2026-11-07",
+  "synthetic_only": true,
+  "command": "python3 scripts/agent/dashboard-smoke.py --binary /path/to/atrium-agent --browser-channel chrome --context-fixture --playwright-module /path/to/playwright",
+  "exit_code": 0,
+  "browser": "installed Chrome, Playwright 1.63.0",
+  "real_integration": {
+    "temporary_agent_process": true,
+    "temporary_markdown_source": true,
+    "real_context_ledger_records": 6,
+    "active_priority_order": true,
+    "due_date_and_priority_reasons": true,
+    "conflicting_evidence_lines": 2,
+    "removed_item_not_observed_not_completed": true,
+    "prior_evidence_retained": true,
+    "read_only_controls": true,
+    "literal_html_not_executed": true,
+    "desktop_and_mobile": true,
+    "context_snapshot_lock_race": true,
+    "existing_history_lock_race": true,
+    "artifact_download_and_local_delivery": true
+  },
+  "presentation_only_fixtures": {
+    "empty_context": true,
+    "truncated_context_count": true,
+    "model_generated_research_fetch_url_disclosure": true,
+    "model_generated_browser_inspect_url_disclosure": true,
+    "external_model_sharing_disclosure": true
+  },
+  "external_url_requests": 0,
+  "model_calls": 0,
+  "javascript_errors": 0,
+  "horizontal_overflow": false,
+  "limits": [
+    "Presentation fixtures do not establish backend URL approval enforcement.",
+    "Synthetic local approval tests do not authorize production actions.",
+    "This UI test does not prove long-duration service stability."
+  ]
+}

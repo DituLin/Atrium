@@ -36,6 +36,12 @@ For the optional live-model loop, append `--model-adapter /path/to/release/adapt
 
 Tests cannot replace user authorization. Household reads, new data recipients, external sending and publishing require applicable authorization and separate live acceptance. Next: authorize household identity, enable proactive planning within approved data scopes, observe background recovery/resource use, then add controlled external executors incrementally.
 
+## Context increment validation (2026-11-07)
+
+The workspace adds schema-3 explicit context with original evidence, state, deadlines and priority reasons; plans and children bind the source generation. Changed, removed or unreadable sources invalidate old consent, and startup revalidates sources first. Model-generated web requests have a separate Outbox gate. This does not establish real household integration or arbitrary natural-language understanding.
+
+Full Go regression, Agent race tests, Go vet, 20 Python tests (including actual schema-3 service backup/restore) and seven release-boundary tests passed. Actual desktop/mobile Chrome checks verified six synthetic observations, conflicting evidence, source deletion, locking races and zero JavaScript errors. The live synthetic Codex loop again completed six tasks/six runs, including four model-workflow tasks, three script-simulated approvals and verified hashes for every artifact. Test approvals did not affect the production Outbox.
+
 ## Fixed-version deployment record
 
 A standalone package was built from clean commit `df1ec8b979ea1f95df4ef5d3a2cc11a41028e4a5` and deployed, with locked dependencies freshly installed and every manifest hash checked. It includes the native PDF helper, libraries and licenses. The actual helper extracted 24 evidence segments from the synthetic PDF with status `parsed`. LaunchAgent now uses schema 2. A stable restart preserved nine tasks, twelve runs and one pending approval; production model attempts remain zero. Counts include earlier Core authentication failures and the cancelled repository-access check, not universal task success.

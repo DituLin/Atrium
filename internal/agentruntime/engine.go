@@ -20,6 +20,7 @@ type Engine struct {
 	Store  *agentcore.Store
 	Tools  *Tools
 	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 func (e *Engine) log(code string) {
@@ -28,6 +29,28 @@ func (e *Engine) log(code string) {
 	}
 }
 func (e *Engine) Run(ctx context.Context) {
+	// Revalidate configured evidence and revoke retired sources before any worker
+	// can claim a task left approved by the previous process.
+	for {
+		err := e.Perceive(ctx)
+		if err == nil {
+			break
+		}
+		e.log("initial_perception_failed")
+		if !errors.Is(err, errPerceptionBarrier) {
+			break
+		} // individual unreadable sources have been suspended
+		timer := time.NewTimer(time.Duration(e.Tools.Config.PollSeconds) * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -35,13 +58,13 @@ func (e *Engine) Run(ctx context.Context) {
 		ticker := time.NewTicker(time.Duration(e.Tools.Config.PollSeconds) * time.Second)
 		defer ticker.Stop()
 		for {
-			if err := e.Perceive(ctx); err != nil {
-				e.log("perception_failed")
-			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if err := e.Perceive(ctx); err != nil {
+					e.log("perception_failed")
+				}
 			}
 		}
 	}()
@@ -75,8 +98,11 @@ func (e *Engine) Run(ctx context.Context) {
 	wg.Wait()
 }
 func (e *Engine) Perceive(ctx context.Context) error {
+	if err := e.Store.ReconcileLegacyPolicy(ctx); err != nil {
+		return errors.Join(errPerceptionBarrier, err)
+	}
 	if err := e.checkStorage(ctx); err != nil {
-		return err
+		return errors.Join(errPerceptionBarrier, err)
 	}
 	var errs []error
 	if err := e.ReconcileDeliveries(ctx); err != nil {
@@ -85,26 +111,27 @@ func (e *Engine) Perceive(ctx context.Context) error {
 	if err := e.Notify(ctx); err != nil {
 		e.log("notification_failed")
 	}
+	activeSources := make([]string, 0, len(e.Tools.Config.Sources)+1)
+	for _, source := range e.Tools.Config.Sources {
+		activeSources = append(activeSources, source.Name)
+	}
+	if e.Tools.Config.PerceiveAtrium && e.Tools.Config.MCPConfig != "" {
+		activeSources = append(activeSources, "atrium")
+	}
+	if err := e.retirePlans(ctx, activeSources); err != nil {
+		errs = append(errs, errors.Join(errPerceptionBarrier, err))
+	}
+	if err := e.Store.RetireContextSources(ctx, activeSources); err != nil {
+		errs = append(errs, errors.Join(errPerceptionBarrier, err))
+	}
 	for _, source := range e.Tools.Config.Sources {
 		content, err := ReadSource(source.Path)
 		if err != nil {
+			errs = append(errs, e.suspendSource(ctx, source.Name, err))
+			continue
+		}
+		if err = e.observeSource(ctx, source, content); err != nil {
 			errs = append(errs, err)
-			continue
-		}
-		if content == "" {
-			continue
-		}
-		task, _, err := e.Store.Enqueue(ctx, sourceSpec(source, content))
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if e.Tools.Config.ModelPlans {
-			input, _ := json.Marshal(TextInput{Title: "Plan " + source.Name, Text: content})
-			_, _, err = e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "task.plan", Title: "Plan next actions for " + source.Name, Input: input, Dependencies: []string{task.ID}, SourceKey: task.SourceKey + ":plan", Priority: source.Priority, Category: "planning"})
-			if err != nil {
-				errs = append(errs, err)
-			}
 		}
 	}
 	if e.Tools.Config.PerceiveAtrium && e.Tools.Config.MCPConfig != "" {
@@ -113,10 +140,10 @@ func (e *Engine) Perceive(ctx context.Context) error {
 		raw, err := e.Tools.AtriumSnapshot(readCtx)
 		cancel()
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, e.suspendSource(ctx, "atrium", err))
 		} else {
 			content := string(raw)
-			_, _, err = e.Store.Enqueue(ctx, sourceSpec(Source{Name: "atrium", Priority: 30}, content))
+			err = e.observeSource(ctx, Source{Name: "atrium", Priority: 30}, content)
 			if err != nil {
 				errs = append(errs, err)
 			}
@@ -226,7 +253,7 @@ func (e *Engine) plan(ctx context.Context, task agentcore.Task) (agentcore.Resul
 		for _, dep := range step.Dependencies {
 			deps = append(deps, ids[dep])
 		}
-		child, _, err := e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: step.Kind, Title: step.Title, Input: step.Input, Dependencies: deps, SourceKey: "plan:" + task.ID + ":" + step.ID, Priority: task.Priority, Category: "planned"})
+		child, _, err := e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: step.Kind, Title: step.Title, Input: step.Input, Dependencies: deps, SourceKey: "plan:" + task.ID + ":" + step.ID, Priority: task.Priority, Category: "planned", ContextSource: task.ContextSource, ContextGeneration: task.ContextGeneration, RequireApproval: step.Kind == "research.fetch" || step.Kind == "browser.inspect"})
 		if err != nil {
 			return agentcore.Result{}, err
 		}
@@ -239,7 +266,7 @@ func (e *Engine) plan(ctx context.Context, task agentcore.Task) (agentcore.Resul
 
 func retryableToolError(err error) bool {
 	switch err.Error() {
-	case "storage_budget_exceeded", "unsafe_state_symlink", "invalid_digest_input", "invalid_repo_input", "invalid_draft_input", "invalid_plan_input", "invalid_delivery", "invalid_snapshot_input", "unsupported_tool", "model_adapter_unconfigured", "model_environment_requires_private_file", "model_environment_unavailable", "invalid_model_environment", "model_environment_key_not_allowed", "model_result_invalid", "invalid_plan_size", "invalid_plan_step", "plan_tool_not_allowed", "plan_requires_topological_order", "adapter_model_unavailable", "adapter_invalid_config", "adapter_safety_unavailable", "model_policy_changed_restart_required", "adapter_invalid_request", "adapter_invalid_result", "invalid tool input", "tool access denied", "unsupported or invalid document":
+	case "invalid_digest_context", "storage_budget_exceeded", "unsafe_state_symlink", "invalid_digest_input", "invalid_repo_input", "invalid_draft_input", "invalid_plan_input", "invalid_delivery", "invalid_snapshot_input", "unsupported_tool", "model_adapter_unconfigured", "model_environment_requires_private_file", "model_environment_unavailable", "invalid_model_environment", "model_environment_key_not_allowed", "model_result_invalid", "invalid_plan_size", "invalid_plan_step", "plan_tool_not_allowed", "plan_requires_topological_order", "adapter_model_unavailable", "adapter_invalid_config", "adapter_safety_unavailable", "model_policy_changed_restart_required", "adapter_invalid_request", "adapter_invalid_result", "invalid tool input", "tool access denied", "unsupported or invalid document":
 		return false
 	}
 	return true
@@ -283,7 +310,7 @@ func (e *Engine) prepareInput(ctx context.Context, task agentcore.Task) (json.Ra
 
 func safeToolCode(err error) string {
 	switch code := err.Error(); code {
-	case "storage_budget_exceeded", "unsafe_state_symlink", "invalid_digest_input", "invalid_repo_input", "invalid_draft_input", "invalid_plan_input", "invalid_delivery", "invalid_snapshot_input", "unsupported_tool", "model_adapter_unconfigured", "model_environment_requires_private_file", "model_environment_unavailable", "invalid_model_environment", "model_environment_key_not_allowed", "model_result_invalid", "invalid_plan_size", "invalid_plan_step", "plan_tool_not_allowed", "plan_requires_topological_order", "adapter_model_unavailable", "adapter_model_failed", "adapter_invalid_config", "adapter_safety_unavailable", "adapter_safety_blocked", "adapter_timeout", "adapter_invalid_request", "adapter_invalid_result", "model_policy_changed_restart_required", "tool_timeout_or_cancelled", "tool_output_limit", "tool_process_failed", "mcp_status_failed", "mcp_config_unavailable", "mcp_server_unavailable", "mcp_connect_failed", "mcp_result_invalid", "artifact_integrity_failure", "browser_unconfigured", "browser_result_invalid":
+	case "invalid_digest_context", "storage_budget_exceeded", "unsafe_state_symlink", "invalid_digest_input", "invalid_repo_input", "invalid_draft_input", "invalid_plan_input", "invalid_delivery", "invalid_snapshot_input", "unsupported_tool", "model_adapter_unconfigured", "model_environment_requires_private_file", "model_environment_unavailable", "invalid_model_environment", "model_environment_key_not_allowed", "model_result_invalid", "invalid_plan_size", "invalid_plan_step", "plan_tool_not_allowed", "plan_requires_topological_order", "adapter_model_unavailable", "adapter_model_failed", "adapter_invalid_config", "adapter_safety_unavailable", "adapter_safety_blocked", "adapter_timeout", "adapter_invalid_request", "adapter_invalid_result", "model_policy_changed_restart_required", "tool_timeout_or_cancelled", "tool_output_limit", "tool_process_failed", "mcp_status_failed", "mcp_config_unavailable", "mcp_server_unavailable", "mcp_connect_failed", "mcp_result_invalid", "artifact_integrity_failure", "browser_unconfigured", "browser_result_invalid":
 		return code
 	case "invalid tool input":
 		return "invalid_tool_input"

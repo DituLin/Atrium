@@ -28,6 +28,10 @@ type Options struct {
 	ApprovalTTL    time.Duration
 }
 type TaskSpec struct {
+	RequireApproval   bool   `json:"require_approval,omitempty"`
+	ContextSource     string `json:"context_source,omitempty"`
+	ContextGeneration int64  `json:"context_generation,omitempty"`
+
 	Priority       int             `json:"priority"`
 	Category       string          `json:"category,omitempty"`
 	Kind           string          `json:"kind"`
@@ -49,6 +53,10 @@ type Result struct {
 	Data      json.RawMessage `json:"data,omitempty"`
 }
 type Task struct {
+	RequireApproval   bool   `json:"require_approval,omitempty"`
+	ContextSource     string `json:"context_source,omitempty"`
+	ContextGeneration int64  `json:"context_generation,omitempty"`
+
 	RunID          string          `json:"run_id,omitempty"`
 	Priority       int             `json:"priority"`
 	Category       string          `json:"category,omitempty"`
@@ -117,10 +125,13 @@ type Run struct {
 	ErrorCode  string     `json:"error_code,omitempty"`
 }
 type Snapshot struct {
-	Runs         []Run        `json:"runs"`
-	Tasks        []Task       `json:"tasks"`
-	Inbox        []InboxItem  `json:"inbox"`
-	Outbox       []Approval   `json:"outbox"`
-	Events       []Event      `json:"events"`
-	Capabilities []Capability `json:"capabilities"`
+	Context          []ContextItem `json:"context"`
+	ContextCount     int           `json:"context_count"`
+	ContextTruncated bool          `json:"context_truncated"`
+	Runs             []Run         `json:"runs"`
+	Tasks            []Task        `json:"tasks"`
+	Inbox            []InboxItem   `json:"inbox"`
+	Outbox           []Approval    `json:"outbox"`
+	Events           []Event       `json:"events"`
+	Capabilities     []Capability  `json:"capabilities"`
 }

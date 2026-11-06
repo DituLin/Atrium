@@ -263,6 +263,12 @@ class BackupTests(unittest.TestCase):
             call = urllib.request.Request(origin + route, data=data, headers=headers)
             with urllib.request.urlopen(call, timeout=5) as response:
                 return json.load(response)
+        selected = self.root / 'selected-synthetic-context.md'
+        selected.write_text('# Goals\n- Finish synthetic recovery validation\n# Tasks\n- [ ] Preserve context evidence priority:high\n- [x] Complete synthetic preparation\n')
+        selected.chmod(0o600)
+        settings = json.loads(config.read_text())
+        settings['sources'] = [{'name': 'synthetic-recovery', 'path': str(selected), 'priority': 40}]
+        config.write_text(json.dumps(settings))
         port = free_port()
         configure(config, port)
         _, stop_source = start(config, port)
@@ -273,19 +279,33 @@ class BackupTests(unittest.TestCase):
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             before = request(origin, token, '/api/snapshot')
-            if any(task['id'] == task_id and task['status'] == 'succeeded' for task in before['tasks']):
+            if any(task['id'] == task_id and task['status'] == 'succeeded' for task in before['tasks']) and len(before.get('context', [])) == 3 and all(task['status'] == 'succeeded' for task in before['tasks']):
                 break
             time.sleep(0.1)
         else:
             self.fail('synthetic task failed to complete')
         self.assertTrue(before['runs'])
+        self.assertEqual({item['state'] for item in before['context']}, {'observed', 'open', 'completed'})
         packaged = self.root / 'real-backup'
         manifest = self.tool.backup_state(source, packaged)
         self.assertGreaterEqual(manifest['database']['runs'], 1)
+        self.assertEqual(manifest['database']['schema_version'], 3)
         stop_source()
         restored = self.root / 'real-restored'
         self.tool.restore_state(packaged, restored)
         self.assertFalse((restored / 'dashboard.token').exists())
+        # Compare every actual core context table row before any resumed runtime
+        # can update observation timestamps or retire cleared source configuration.
+        snapshot_db = sqlite3.connect(packaged / 'agent.db')
+        restored_db = sqlite3.connect(restored / 'agent.db')
+        try:
+            for table in ('agent_context_sources', 'agent_context_items'):
+                saved = snapshot_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
+                self.assertTrue(saved)
+                self.assertEqual(restored_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), saved)
+        finally:
+            snapshot_db.close()
+            restored_db.close()
         template = restored / 'config.template.json'
         new_port = free_port()
         configure(template, new_port)
@@ -298,6 +318,9 @@ class BackupTests(unittest.TestCase):
         original = next(task for task in before['tasks'] if task['id'] == task_id)
         recovered = next(task for task in after['tasks'] if task['id'] == task_id)
         self.assertEqual(recovered['result'], original['result'])
+        self.assertEqual(len(after['context']), 3)
+        self.assertEqual({item['text'] for item in after['context']}, {item['text'] for item in before['context']})
+        self.assertTrue(any(item['state'] == 'completed' for item in after['context']))
 
 
 if __name__ == '__main__':

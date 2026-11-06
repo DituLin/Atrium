@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/DituLin/Atrium/internal/agentcore"
@@ -14,9 +15,10 @@ import (
 )
 
 type Source struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	Priority int    `json:"priority"`
+	Name             string `json:"name"`
+	Path             string `json:"path"`
+	Priority         int    `json:"priority"`
+	PlanUnstructured bool   `json:"plan_unstructured,omitempty"`
 }
 type Config struct {
 	DocumentSources      map[string]string   `json:"document_sources"`
@@ -109,7 +111,7 @@ func (c *Config) Validate() error {
 	}
 	names := map[string]bool{}
 	for _, s := range c.Sources {
-		if s.Name == "" || len(s.Name) > 100 || s.Priority < 0 || s.Priority > 100 || names[s.Name] || !filepath.IsAbs(s.Path) {
+		if (s.Name == "atrium" && c.PerceiveAtrium && c.MCPConfig != "") || s.Name == "" || len(s.Name) > 100 || s.Priority < 0 || s.Priority > 100 || names[s.Name] || !filepath.IsAbs(s.Path) {
 			return errors.New("invalid context source")
 		}
 		names[s.Name] = true
@@ -154,10 +156,17 @@ func (c Config) Capabilities() []agentcore.Capability {
 		modelRisk = "local"
 	}
 	model := c.NodePath != "" && c.AdapterPath != "" && c.ModelEnvFile != ""
+	networkSettings, _ := json.Marshal(struct {
+		Hosts                       []string
+		IPs                         map[string][]string
+		BrowserPath, BrowserChannel string
+	}{c.ResearchHosts, c.ResearchIPs, c.BrowserAdapterPath, c.BrowserChannel})
+	networkPolicy := digest(string(networkSettings))
+	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
-		{Name: "research.fetch", Risk: "read", MaxLevel: 5, Available: len(c.ResearchHosts) > 0},
+		{Name: "research.fetch", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 5, Available: len(c.ResearchHosts) > 0},
 		{Name: "document.extract", Risk: "read", MaxLevel: 5, Available: len(c.DocumentSources) > 0},
-		{Name: "browser.inspect", Risk: "read", MaxLevel: 5, Available: c.NodePath != "" && c.BrowserAdapterPath != "" && len(c.ResearchHosts) > 0},
+		{Name: "browser.inspect", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 5, Available: c.NodePath != "" && c.BrowserAdapterPath != "" && len(c.ResearchHosts) > 0},
 		{Name: "context.digest", Risk: "local", MaxLevel: 5, Available: true},
 		{Name: "repo.inspect", Risk: "read", MaxLevel: 5, Available: c.Workspace != ""},
 		{Name: "document.draft", PolicyRef: c.ModelFingerprint, Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model},

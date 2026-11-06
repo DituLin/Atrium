@@ -12,6 +12,9 @@ let token = "",
     events: [],
     runs: [],
     capabilities: [],
+    context: [],
+    context_count: 0,
+    context_truncated: false,
   },
   view = "overview",
   loading = false,
@@ -35,6 +38,7 @@ const viewLabels = {
     "让事情，持续向前。",
     "发现线索、推进任务，在关键时刻交由你决定。",
   ],
+  context: ["理解当下，保留依据。", "查看已授权来源中的事项与背景，区分观察、完成和待核对信息。"],
   inbox: ["新的线索，新的可能。", "从主动感知中发现待办，保留每项工作的来源。"],
   outbox: ["关键一步，由你决定。", "先查看具体操作与背景，再批准或拒绝执行。"],
   tasks: [
@@ -148,6 +152,9 @@ function lock() {
     events: [],
     runs: [],
     capabilities: [],
+    context: [],
+    context_count: 0,
+    context_truncated: false,
   };
   $("token").value = "";
   $("create-form").reset();
@@ -191,6 +198,7 @@ async function refresh() {
       "events",
       "runs",
       "capabilities",
+      "context",
     ])
       if (!Array.isArray(next[key])) next[key] = [];
     snapshot = next;
@@ -313,6 +321,13 @@ function approvalContext(approval) {
         "批准后，将把以下任务输入及已完成的依赖资料提供给配置的模型服务，用于生成文稿或执行计划。请检查具体输入和依赖证据。",
       confirm: "确认共享资料并执行 →",
     };
+  if (["research.fetch", "browser.inspect"].includes(kind))
+    return {
+      label: "模型生成的网页请求 / Model-generated web request",
+      explanation:
+        "批准后，将把以下完整 URL（包括路径和查询参数）发送给此地址，并可能重定向到审批中列出的允许主机。URL 本身可能包含私人资料，请核对所有允许接收方和每个参数。此前批准生成计划，不等于批准这个网页请求。",
+      confirm: "确认访问此网址 →",
+    };
   if (kind === "delivery.review")
     return {
       label: "本地成果交付确认 / Local delivery review",
@@ -380,6 +395,7 @@ function render() {
   const filterText = $("task-search")?.value || "",
     filterStatus = $("task-status")?.value || "";
   const activeId = document.activeElement?.id;
+  const openEvidence = new Set([...content.querySelectorAll(".context-evidence[open]")].map((node) => node.dataset.contextId));
   content.replaceChildren();
   if (view === "overview") {
     const grid = el("div", "grid"),
@@ -411,6 +427,8 @@ function render() {
       ? recent.box.append(...events.map(eventRow))
       : recent.box.append(empty("运行事件将在这里出现。"));
     content.append(recent.box);
+  } else if (view === "context") {
+    renderContext(content, openEvidence);
   } else if (view === "tasks") {
     renderTasks(content, filterText, filterStatus);
     if (activeId === "task-search") {
@@ -496,6 +514,85 @@ function render() {
     if (!snapshot.capabilities.length)
       content.append(empty("尚未注册工具能力。"));
   }
+}
+const contextStateLabels = {
+  open: "待办",
+  completed: "来源明确完成",
+  conflict: "状态冲突 · 待核对",
+  observed: "已观察",
+  not_observed: "本次未观察到",
+};
+function contextPriority(item) {
+  return Number.isFinite(item.priority) ? item.priority : 0;
+}
+const contextKindLabels = { action: "行动事项", goal: "目标", preference: "偏好", fact: "事实" };
+const contextPriorityLabels = { high: "高", medium: "中", low: "低" };
+function contextReason(value) {
+  const reason = String(value);
+  const labels = {base_priority: "来源基础优先级", explicit_priority: "来源明确优先级", overdue: "已逾期", due_today: "今天截止", due_soon: "近期截止", due_later: "较晚截止", clamped: "应用优先级范围上限/下限"};
+  if (reason === "due_not_scored: requires open action") return "此项不是未完成行动，截止日期不增加优先级。";
+  const split = reason.indexOf("=");
+  return split > 0 && labels[reason.slice(0, split)] ? labels[reason.slice(0, split)] + "：" + reason.slice(split + 1).replace(/^(high|medium|low)\b/, (value) => contextPriorityLabels[value]) : reason;
+}
+function renderContext(content, openEvidence) {
+  const box = panel("个人上下文", "CONTEXT · SOURCES & EVIDENCE");
+  const items = [...snapshot.context].sort((a, b) => {
+    const rank = (item) => item.present === false || item.state === "not_observed" ? 3 :
+      ["open", "conflict"].includes(item.state) ? 0 : item.state === "observed" ? 1 : 2;
+    return rank(a) - rank(b) || contextPriority(b) - contextPriority(a) ||
+      String(a.id || a.key).localeCompare(String(b.id || b.key));
+  });
+  const count = Number.isSafeInteger(snapshot.context_count) && snapshot.context_count >= items.length
+    ? snapshot.context_count : items.length;
+  box.head.append(el("span", "section-kicker context-count", `已显示 ${items.length} / 共 ${count} 项`));
+  box.box.append(el("p", "context-guidance", "这里只读展示来源中的记录。来源中缺失 ≠ 已完成；冲突需要人工核对原始证据。优先级来自记录的依据，不代表授权。"));
+  if (snapshot.context_truncated)
+    box.box.append(el("p", "context-guidance context-warning", "当前快照仅包含部分上下文，未显示的记录不代表不存在。"));
+  for (const item of items) {
+    const card = el("article", "context-card");
+    card.dataset.contextId = String(item.id || item.key || "");
+    const head = el("div", "context-card-head");
+    const state = el("span", "badge", contextStateLabels[item.state] || "未知状态");
+    if (item.state === "conflict") state.classList.add("blocked");
+    else if (item.state === "completed") state.classList.add("succeeded");
+    head.append(state, el("span", "context-priority", `优先级 ${contextPriority(item)}`));
+    card.append(head, el("h3", "context-text", item.text || "（空记录）"));
+    const meta = el("div", "context-meta");
+    meta.append(el("span", "", "来源：" + (item.source || "未提供")),
+      el("span", "", "类型：" + (contextKindLabels[item.kind] || item.kind || "未分类")));
+    if (item.due_date) meta.append(el("span", "", "截止：" + item.due_date));
+    if (item.explicit_priority) meta.append(el("span", "", "来源优先标记：" + (contextPriorityLabels[item.explicit_priority] || item.explicit_priority)));
+    if (item.present === false) meta.append(el("span", "context-missing", "当前来源中未再出现"));
+    card.append(meta);
+    if (item.state === "conflict")
+      card.append(el("p", "context-warning", "来源中的状态存在冲突，请核对下面的证据；系统未替你认定完成。"));
+    const reasons = el("div", "context-reasons");
+    reasons.append(el("span", "", "优先级依据"));
+    const list = el("ul");
+    const values = Array.isArray(item.reasons) ? item.reasons : [];
+    if (values.length) for (const reason of values) list.append(el("li", "", contextReason(reason)));
+    else list.append(el("li", "", "来源未提供优先级解释。"));
+    reasons.append(list);
+    card.append(reasons);
+    const details = el("details", "context-evidence");
+    details.dataset.contextId = card.dataset.contextId;
+    details.open = openEvidence.has(details.dataset.contextId);
+    const evidence = Array.isArray(item.evidence) ? item.evidence : [];
+    details.append(el("summary", "", `查看来源证据与版本 · ${evidence.length} 条`));
+    for (const entry of evidence) {
+      const row = el("div", "context-evidence-row");
+      row.append(el("span", "section-kicker", Number.isSafeInteger(entry.line) && entry.line > 0 ? `原文第 ${entry.line} 行` : "原文摘录"),
+        el("pre", "", entry.text || ""));
+      details.append(row);
+    }
+    if (!evidence.length) details.append(el("p", "", "没有可显示的原文证据。"));
+    details.append(el("p", "context-meta", `首次记录 ${time(item.first_seen)} · 最近观察 ${time(item.last_seen)} · 更新 ${time(item.updated_at)}`),
+      el("p", "context-meta", `记录 ${item.id || "—"} · 键 ${item.key || "—"} · 来源版本 ${item.revision || "—"}`));
+    card.append(details);
+    box.box.append(card);
+  }
+  if (!items.length) box.box.append(empty("暂无已登记上下文。配置授权来源后，观察记录将在这里出现；这不代表没有待办。"));
+  content.append(box.box);
 }
 function renderTasks(content, query, status) {
   const filters = el("div", "filter-row"),

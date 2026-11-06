@@ -24,6 +24,8 @@ FILES = (
     'docs/agent/browser.md', 'docs/agent/browser.en.md',
     'docs/agent/dashboard.md', 'docs/agent/dashboard.en.md',
     'docs/agent/backup.md', 'docs/agent/backup.en.md',
+    'docs/agent/context.md', 'docs/agent/context.en.md',
+    'docs/agent/evidence/dashboard-context-2026-11-07.json',
     'docs/agent/acceptance.md', 'docs/agent/acceptance.en.md',
     'docs/research/2026-11-06-agent-ecosystem.md', 'docs/research/2026-11-06-agent-ecosystem.en.md',
     'docs/plans/2026-11-06-atrium-agent.md',

@@ -31,6 +31,7 @@ def main():
     parser.add_argument('--playwright-module', type=Path, help='Optional existing Playwright package directory')
     parser.add_argument('--browser-channel', default='', help='Optional installed browser channel, e.g. chrome')
     parser.add_argument('--output-dir', type=Path, help='Optional directory for synthetic screenshots')
+    parser.add_argument('--context-fixture', action='store_true', help='Verify personal context through a synthetic file source and real ledger')
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     with socket.socket() as listener:
@@ -42,10 +43,26 @@ def main():
         subprocess.run([str(binary), 'init', '--config', str(config), '--data-dir', state], check=True)
         settings = json.loads(config.read_text())
         settings.update(listen=f'127.0.0.1:{port}', poll_seconds=5, workers=1)
+        context_source = Path(state) / 'synthetic-context.md'
+        if args.context_fixture:
+            context_source.write_text("""# Synthetic personal context
+- [ ] Synthetic urgent task due:2000-01-01 priority:high
+- [ ] Synthetic low priority task priority:low
+- [x] Synthetic finished task
+- [ ] Synthetic conflicting task
+- [x] Synthetic conflicting task
+- [ ] Synthetic disappearing task
+## Facts
+- Synthetic literal <img src=x onerror=alert(1)>
+""")
+            context_source.chmod(0o600)
+            settings['sources'] = [{'name': 'synthetic-ui-context', 'path': str(context_source), 'priority': 50}]
         config.write_text(json.dumps(settings))
         env = dict(os.environ, ATRIUM_TEST_STATE=state,
                    ATRIUM_TEST_ORIGIN=f'http://127.0.0.1:{port}',
                    ATRIUM_BROWSER_CHANNEL=args.browser_channel)
+        if args.context_fixture:
+            env['ATRIUM_TEST_CONTEXT_SOURCE'] = str(context_source)
         if args.playwright_module:
             env['ATRIUM_PLAYWRIGHT_MODULE'] = str(args.playwright_module.resolve(strict=True))
         if args.output_dir:

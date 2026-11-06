@@ -8,7 +8,7 @@
 
 | Content | Handling |
 | --- | --- |
-| SQLite tasks, runs, Inbox/Outbox, events, policies and delivery queue | Complete database snapshot, preserving every table, index and trigger; Agent database schemas 1 and 2 are supported |
+| SQLite tasks, runs, Inbox/Outbox, events, policies and delivery queue | Complete database snapshot, preserving every table, index and trigger; Agent database schemas 1, 2 and 3 are supported |
 | `artifacts/` and `plans/` | Regular files in flat directories; symlinks and nested directories are rejected; unpublished `.pending-*` staging files are ignored |
 | Configuration | Generates `config.template.json`, retaining only validated worker count, polling interval, timeout and hourly execution budget; other settings use restricted defaults |
 | Dashboard token, model environment files, login credentials, logs and other state-directory files | Excluded |
@@ -57,7 +57,7 @@ The restored database retains existing leases and execution state for the normal
 
 ## Validation and maintenance
 
-Synthetic validation on 2026-11-06 covered 12 tests: concurrent WAL writes, complete restoration, schema 2 delivery-queue preservation, credential/log exclusions, corrupt files/databases, traversal, duplicate manifest entries, symlinks, size bounds, missing artifacts and refusal to overwrite. A real temporary Agent process executed a task, took an online backup, stopped, restored into a new directory and restarted. Task/run/artifact state survived, and the dashboard token changed. This test uses no external model or real household data; it is not a substitute for sustained disaster-recovery exercises.
+Synthetic validation on 2026-11-06 through 2026-11-07 covered 12 tests: concurrent WAL writes, complete restoration, schema 2 delivery-queue preservation, complete schema 3 context source/item restoration, credential/log exclusions, corrupt files/databases, traversal, duplicate manifest entries, symlinks, size bounds, missing artifacts and refusal to overwrite. A real temporary Agent process executed a task, took an online backup, stopped, restored into a new directory and restarted. Task/run/artifact state survived, actual context-table rows matched exactly before restart, and the dashboard token changed. This test uses no external model or real household data; it is not a substitute for sustained disaster-recovery exercises.
 
 ```sh
 go build -o /absolute/test-bin/atrium-agent ./cmd/atrium-agent

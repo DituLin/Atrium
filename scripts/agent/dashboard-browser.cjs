@@ -26,6 +26,81 @@ const fs = require("node:fs");
   await page.locator("#token").fill(token);
   await page.getByRole("button", { name: "连接 →", exact: true }).click();
   await page.locator("#workspace").waitFor({ state: "visible" });
+  const contextEnabled = Boolean(process.env.ATRIUM_TEST_CONTEXT_SOURCE);
+  const refreshPage = async () => {
+    await page.getByRole("button", { name: "↻ 刷新", exact: true }).click();
+    await page.waitForFunction(() => !document.getElementById("refresh").disabled);
+  };
+  const waitForContext = async (predicate) => {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      const response = await page.request.get(process.env.ATRIUM_TEST_ORIGIN + "/api/snapshot", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!response.ok()) throw Error("context snapshot request failed");
+      const data = await response.json();
+      if (Array.isArray(data.context) && predicate(data.context)) return data;
+      await page.waitForTimeout(200);
+    }
+    throw Error("real context ledger did not reach expected state");
+  };
+  if (contextEnabled) {
+    const initial = await waitForContext((items) => items.length === 6);
+    if (initial.context_count !== 6 || initial.context_truncated) throw Error("wrong context count");
+    await refreshPage();
+    await page.locator("[data-view=context]").click();
+    await page.locator(".context-card").first().waitFor();
+    if (!(await page.locator(".context-card").first().innerText()).includes("Synthetic urgent task"))
+      throw Error("active context priority ordering incorrect");
+    const conflict = page.locator(".context-card").filter({ hasText: "Synthetic conflicting task" });
+    if (!(await conflict.innerText()).includes("状态冲突 · 待核对")) throw Error("conflict not explicit");
+    await conflict.locator("summary").click();
+    if ((await conflict.locator(".context-evidence-row").count()) !== 2) throw Error("conflicting evidence missing");
+    await refreshPage();
+    if (!(await conflict.locator("details").getAttribute("open") !== null)) throw Error("refresh collapsed evidence");
+    if (!(await page.locator("#content").innerText()).includes("截止：2000-01-01")) throw Error("due date missing");
+    if (!(await page.locator("#content").innerText()).includes("来源基础优先级")) throw Error("priority reasons missing");
+    if (await page.locator("#content img").count()) throw Error("context interpreted as HTML");
+    const literal = page.locator(".context-card").filter({ hasText: "Synthetic literal" });
+    if (!(await literal.innerText()).includes("<img src=x onerror=alert(1)>")) throw Error("source literal lost");
+    if (await page.locator(".context-card button").count()) throw Error("context unexpectedly editable");
+    fs.writeFileSync(process.env.ATRIUM_TEST_CONTEXT_SOURCE,
+      fs.readFileSync(process.env.ATRIUM_TEST_CONTEXT_SOURCE, "utf8").replace("- [ ] Synthetic disappearing task\n", ""));
+    await waitForContext((items) => items.some((item) => item.text === "Synthetic disappearing task" && item.state === "not_observed" && item.present === false));
+    await refreshPage();
+    const missing = page.locator(".context-card").filter({ hasText: "Synthetic disappearing task" });
+    if (!(await missing.innerText()).includes("本次未观察到") || (await missing.innerText()).includes("来源明确完成"))
+      throw Error("missing context treated as completion");
+    await missing.locator("summary").click();
+    if (!(await missing.innerText()).includes("原文第 7 行")) throw Error("missing context lost prior evidence");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    if (process.env.ATRIUM_SCREENSHOTS) await page.screenshot({ path: process.env.ATRIUM_SCREENSHOTS + "/context-desktop.png", fullPage: true, animations: "disabled" });
+    // Presentation-only variants; the source/ledger checks above are real.
+    let contextPresentation = "truncated";
+    await page.route("**/api/snapshot", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (contextPresentation === "truncated") {
+        data.context_count = 506;
+        data.context_truncated = true;
+      } else {
+        data.context = [];
+        data.context_count = 0;
+        data.context_truncated = false;
+      }
+      await route.fulfill({ response, json: data });
+    });
+    await refreshPage();
+    if (!(await page.locator(".context-count").innerText()).includes("共 506 项") ||
+        !(await page.locator("#content").innerText()).includes("未显示的记录不代表不存在"))
+      throw Error("truncated context presentation missing");
+    contextPresentation = "empty";
+    await refreshPage();
+    if (!(await page.locator("#content").innerText()).includes("这不代表没有待办")) throw Error("empty context implies no tasks");
+    await page.unroute("**/api/snapshot");
+    await refreshPage();
+    await page.locator("[data-view=overview]").click();
+  }
   await page.getByRole("button", { name: "＋ 新建任务", exact: true }).click();
   await page.locator("#task-title").fill("准备下周家庭日程 · 合成验证");
   await page.locator("#task-kind").selectOption("context.digest");
@@ -44,13 +119,14 @@ const fs = require("node:fs");
     .waitFor();
   for (let i = 0; i < 20; i++) {
     await page.getByRole("button", { name: "↻ 刷新", exact: true }).click();
-    if (await page.locator(".task-row .badge.succeeded").count()) break;
+    if (await page.locator(".task-row").filter({ hasText: "准备下周家庭日程 · 合成验证" }).locator(".badge.succeeded").count()) break;
     await page.waitForTimeout(500);
   }
   await page
     .locator(".task-row")
     .filter({ hasText: "准备下周家庭日程" })
     .click();
+  await page.getByRole("button", { name: /^↓ 下载/ }).waitFor({ state: "visible" });
   const downloadReady = page.waitForEvent("download");
   await page.getByRole("button", { name: /^↓ 下载/ }).click();
   const download = await downloadReady;
@@ -79,10 +155,10 @@ const fs = require("node:fs");
   await page.locator("[data-view=tasks]").click();
   for (let i = 0; i < 30; i++) {
     await page.getByRole("button", { name: "↻ 刷新", exact: true }).click();
-    if ((await page.locator(".task-row .badge.succeeded").count()) === 2) break;
+    if (await page.locator(".task-row").filter({ hasText: "交付确认：准备下周家庭日程" }).locator(".badge.succeeded").count()) break;
     await page.waitForTimeout(500);
   }
-  if ((await page.locator(".task-row .badge.succeeded").count()) !== 2)
+  if (!(await page.locator(".task-row").filter({ hasText: "交付确认：准备下周家庭日程" }).locator(".badge.succeeded").count()))
     throw Error("approved delivery did not complete");
   await page.locator("[data-view=overview]").click();
   if (process.env.ATRIUM_SCREENSHOTS)
@@ -91,6 +167,9 @@ const fs = require("node:fs");
       fullPage: true,
       animations: "disabled",
     });
+  let approvalPresentationKind = "document.draft";
+  let unexpectedWebRequest = false;
+  page.on("request", (request) => { if (request.url().startsWith("https://docs.example.org/")) unexpectedWebRequest = true; });
   // Presentation-only fixture: verify explicit external-model sharing language
   // without configuring a provider, invoking a model, or granting an approval.
   await page.route("**/api/snapshot", async (route) => {
@@ -106,8 +185,9 @@ const fs = require("node:fs");
         digest: "a".repeat(64),
         expires_at: new Date(Date.now() + 60000).toISOString(),
         payload: {
-          kind: "document.draft",
-          input: { text: "Synthetic data only" },
+          kind: approvalPresentationKind,
+          destination: approvalPresentationKind === "document.draft" ? "synthetic-model" : "Allowed hosts, including redirects: docs.example.org, redirect.example.org",
+          input: approvalPresentationKind === "document.draft" ? { text: "Synthetic data only" } : { url: "https://docs.example.org/synthetic-path?query=synthetic-private-context" },
           dependencies: [
             {
               task_id: source.id,
@@ -140,6 +220,25 @@ const fs = require("node:fs");
     .getByRole("button", { name: /^↓ 下载/ })
     .first()
     .waitFor({ state: "visible" });
+  await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
+  for (const kind of ["research.fetch", "browser.inspect"]) {
+    approvalPresentationKind = kind;
+    await refreshPage();
+    await page.locator("[data-view=outbox]").click();
+    await page.getByRole("button", { name: "查看具体操作 →", exact: true }).click();
+    const detail = await page.locator("#detail-body").innerText();
+    if (!detail.includes("模型生成的网页请求") || !detail.includes("包括路径和查询参数") ||
+        !detail.includes("可能重定向到审批中列出的允许主机") ||
+        !detail.includes("资料接收方 / Destination") || !detail.includes("redirect.example.org") ||
+        !detail.includes("https://docs.example.org/synthetic-path?query=synthetic-private-context"))
+      throw Error("web approval missing exact recipient/data explanation");
+    if (!(await page.getByRole("button", { name: "确认访问此网址 →", exact: true }).isVisible()))
+      throw Error("web approval action unclear");
+    if (await page.locator('#detail-body a[href^="https://docs.example.org/"]').count())
+      throw Error("web approval renders active outbound link");
+    await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
+  }
+  if (unexpectedWebRequest) throw Error("web approval triggered an unapproved outbound request");
   await page.unroute("**/api/snapshot");
   await page.close();
   page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -156,6 +255,12 @@ const fs = require("node:fs");
       fullPage: false,
       animations: "disabled",
     });
+  if (contextEnabled) {
+    await page.locator("[data-view=context]").click();
+    await page.locator(".context-card").first().waitFor();
+    await page.locator(".context-card summary").first().click();
+    if (process.env.ATRIUM_SCREENSHOTS) await page.screenshot({ path: process.env.ATRIUM_SCREENSHOTS + "/context-mobile.png", fullPage: true, animations: "disabled" });
+  }
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
@@ -203,6 +308,30 @@ const fs = require("node:fs");
     throw Error("lock failed");
   if (await page.evaluate(() => localStorage.length || sessionStorage.length))
     throw Error("unexpected browser persistence");
+  if (contextEnabled) {
+    await page.unroute("**/api/tasks/history?**");
+    await page.locator("#token").fill(token);
+    await page.getByRole("button", { name: "连接 →", exact: true }).click();
+    await page.locator("#workspace").waitFor({ state: "visible" });
+    await page.locator("[data-view=context]").click();
+    let releaseSnapshot, requestedSnapshot;
+    const snapshotHeld = new Promise((resolve) => { releaseSnapshot = resolve; });
+    const snapshotStarted = new Promise((resolve) => { requestedSnapshot = resolve; });
+    await page.route("**/api/snapshot", async (route) => {
+      const response = await route.fetch();
+      requestedSnapshot();
+      await snapshotHeld;
+      await route.fulfill({ response });
+    });
+    await page.getByRole("button", { name: "↻ 刷新", exact: true }).click();
+    await snapshotStarted;
+    await page.locator("#lock-mobile").click();
+    releaseSnapshot();
+    await page.waitForTimeout(300);
+    if (await page.locator("#content").textContent()) throw Error("context snapshot repopulated after lock");
+    if (await page.locator(".context-evidence").count()) throw Error("private context evidence remains after lock");
+    await page.unroute("**/api/snapshot");
+  }
   if (errors.length) throw Error(JSON.stringify(errors));
   console.log(
     JSON.stringify({
@@ -215,10 +344,17 @@ const fs = require("node:fs");
       approval: true,
       approvedDelivery: true,
       modelSharingPresentation: true,
+      webRequestSharingPresentation: true,
       history: true,
       runLog: true,
       lock: true,
       historyLockRace: true,
+      personalContext: contextEnabled,
+      contextEvidence: contextEnabled,
+      contextTruncationPresentation: contextEnabled,
+      contextEmptyPresentation: contextEnabled,
+      contextMissingNotCompleted: contextEnabled,
+      contextSnapshotLockRace: contextEnabled,
       consoleErrors: errors.length,
     }),
   );

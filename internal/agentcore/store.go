@@ -42,7 +42,7 @@ func Open(path string, opts Options) (*Store, error) {
 	}
 	caps := map[string]Capability{}
 	for _, c := range opts.Capabilities {
-		if c.Name == "" || len(c.Name) > 128 || len(c.PolicyRef) > 256 || len(c.Destination) > 512 || c.MaxLevel < 1 || c.MaxLevel > 5 {
+		if c.Name == "" || len(c.Name) > 128 || len(c.PolicyRef) > 256 || len(c.Destination) > 8192 || c.MaxLevel < 1 || c.MaxLevel > 5 {
 			return nil, ErrInvalid
 		}
 		switch c.Risk {
@@ -126,11 +126,16 @@ func Open(path string, opts Options) (*Store, error) {
 	if e = tx.QueryRowContext(ctx, `SELECT version FROM agent_meta WHERE id=1`).Scan(&version); e != nil {
 		return fail(e)
 	}
-	if version != 1 && version != 2 {
+	if version < 1 || version > 3 {
 		return fail(errors.New("unsupported agent schema"))
 	}
 	if version == 1 {
 		if e = migrateDeliveries(ctx, tx); e != nil {
+			return fail(e)
+		}
+	}
+	if version <= 2 {
+		if e = migrateContext(ctx, tx); e != nil {
 			return fail(e)
 		}
 	}
@@ -241,7 +246,8 @@ func save(ctx context.Context, tx *sql.Tx, t *Task, now time.Time, kind, detail 
 }
 func approvalRequired(c Capability) bool { return c.Risk == "external" || c.Risk == "sensitive" }
 func (s *Store) makeApproval(ctx context.Context, tx *sql.Tx, t *Task, now time.Time) error {
-	c := s.capabilities[t.Kind]
+	t.RequireApproval = taskRequiresApproval(*t)
+	c := effectiveCapability(s.capabilities[t.Kind], taskRequiresApproval(*t))
 	payload, ready, err := approvalPayload(ctx, tx, *t, c.Destination)
 	if err != nil {
 		return err
@@ -278,12 +284,14 @@ func (s *Store) makeApproval(ctx context.Context, tx *sql.Tx, t *Task, now time.
 	return e
 }
 func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay bool, err error) {
+	spec.RequireApproval = spec.RequireApproval || generatedNetwork(spec.Kind, spec.SourceKey)
 	c, ok := s.capabilities[spec.Kind]
-	if spec.Priority < 0 || spec.Priority > 100 || len(spec.Category) > 64 {
+	c = effectiveCapability(c, spec.RequireApproval)
+	if (spec.ContextSource == "" && spec.ContextGeneration != 0) || (spec.ContextSource != "" && (!contextText(spec.ContextSource, 128) || spec.ContextGeneration < 1)) {
 		return task, false, ErrInvalid
 	}
-	if spec.Priority == 0 {
-		spec.Priority = 50
+	if spec.Priority < 0 || spec.Priority > 100 || len(spec.Category) > 64 {
+		return task, false, ErrInvalid
 	}
 	if !ok || strings.TrimSpace(spec.Title) == "" || len(spec.Title) > 500 || spec.SourceKey == "" || len(spec.SourceKey) > 512 || len(spec.Dependencies) > 64 || len(spec.Input) > 128*1024 || spec.RequestedLevel < 0 || spec.RequestedLevel > 5 {
 		return task, false, ErrInvalid
@@ -310,6 +318,13 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 	}
 	digest := hash(spec)
 	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
+		current, contextErr := contextCurrent(ctx, tx, spec.ContextSource, spec.ContextGeneration)
+		if contextErr != nil {
+			return contextErr
+		}
+		if !current {
+			return ErrConflict
+		}
 		var old, d string
 		e := tx.QueryRowContext(ctx, `SELECT body,spec_digest FROM agent_tasks WHERE source_key=?`, spec.SourceKey).Scan(&old, &d)
 		if e == nil {
@@ -341,7 +356,7 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 		if spec.RequestedLevel > 0 && spec.RequestedLevel < level {
 			level = spec.RequestedLevel
 		}
-		task = Task{Priority: spec.Priority, Category: spec.Category, ID: newID(), Kind: spec.Kind, Title: spec.Title, Input: spec.Input, SourceKey: spec.SourceKey, Dependencies: spec.Dependencies, Level: level, Risk: c.Risk, Status: "queued", MaxAttempts: 3, AvailableAt: now, CreatedAt: now, UpdatedAt: now}
+		task = Task{RequireApproval: spec.RequireApproval, ContextSource: spec.ContextSource, ContextGeneration: spec.ContextGeneration, Priority: spec.Priority, Category: spec.Category, ID: newID(), Kind: spec.Kind, Title: spec.Title, Input: spec.Input, SourceKey: spec.SourceKey, Dependencies: spec.Dependencies, Level: level, Risk: c.Risk, Status: "queued", MaxAttempts: 3, AvailableAt: now, CreatedAt: now, UpdatedAt: now}
 		if !c.Available {
 			task.Status = "blocked"
 			task.ErrorCode = "capability_unavailable"
@@ -368,7 +383,7 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 		return nil, ErrInvalid
 	}
 	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
-		tasks, e := readTasks(ctx, tx, `SELECT body FROM agent_tasks WHERE json_extract(body,'$.status') IN ('queued','running','retry_wait','blocked') ORDER BY id`)
+		tasks, e := readTasks(ctx, tx, `SELECT body FROM agent_tasks WHERE json_extract(body,'$.status') IN ('queued','running','retry_wait','blocked','waiting_approval') ORDER BY id`)
 		if e != nil {
 			return e
 		}
@@ -376,7 +391,7 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 			t := &tasks[i]
 			if t.Status == "running" && t.LeaseExpiresAt != nil && !now.Before(*t.LeaseExpiresAt) {
 				clearLease(t)
-				c := s.capabilities[t.Kind]
+				c := effectiveCapability(s.capabilities[t.Kind], taskRequiresApproval(*t))
 				if approvalRequired(c) || t.Risk == "external" || t.Risk == "sensitive" {
 					t.Status = "blocked"
 					t.ErrorCode = "outcome_unknown"
@@ -389,6 +404,20 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				}
 				if e = save(ctx, tx, t, now, "lease_expired", t.ErrorCode); e != nil {
 					return e
+				}
+			}
+			if t.Status != "running" {
+				if _, e = s.reconcileTaskPolicy(ctx, tx, t, now); e != nil {
+					return e
+				}
+				current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration)
+				if contextErr != nil {
+					return contextErr
+				}
+				if !current && !outcomeUnknown(*t) {
+					if e = cancelTask(ctx, tx, t, now, "context_changed"); e != nil {
+						return e
+					}
 				}
 			}
 		}
@@ -445,6 +474,7 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				continue
 			}
 			c, exists := s.capabilities[t.Kind]
+			c = effectiveCapability(c, taskRequiresApproval(*t))
 			if !exists || !c.Available {
 				t.Status = "blocked"
 				t.ErrorCode = "capability_unavailable"
@@ -589,7 +619,7 @@ func (s *Store) Fail(ctx context.Context, id, token, code string, retryable bool
 		clearLease(&t)
 		t.ErrorCode = code
 		t.Status = "failed"
-		if t.Risk == "external" || t.Risk == "sensitive" {
+		if approvalRequired(effectiveCapability(s.capabilities[t.Kind], taskRequiresApproval(t))) || t.Risk == "external" || t.Risk == "sensitive" {
 			t.Status = "blocked"
 			t.ErrorCode = "outcome_unknown"
 		} else if retryable && t.Attempts < t.MaxAttempts {
@@ -629,9 +659,29 @@ func (s *Store) Decide(ctx context.Context, id, digest string, approve bool, act
 		if e != nil {
 			return e
 		}
+		changed, policyErr := s.reconcileTaskPolicy(ctx, tx, &t, now)
+		if policyErr != nil {
+			return policyErr
+		}
+		if changed || t.ErrorCode == "context_replan_required" {
+			stale = true
+			return nil
+		}
 		c, ok := s.capabilities[t.Kind]
+		c = effectiveCapability(c, taskRequiresApproval(t))
 		if !ok || !c.Available || a.Status != "pending" || a.Digest != digest || t.Status != "waiting_approval" || t.ApprovalID != a.ID || t.Version != a.TaskVersion || a.PolicyDigest != hash(c) || !now.Before(a.ExpiresAt) {
 			return ErrConflict
+		}
+		current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration)
+		if contextErr != nil {
+			return contextErr
+		}
+		if !current {
+			if e = cancelTask(ctx, tx, &t, now, "context_changed"); e != nil {
+				return e
+			}
+			stale = true
+			return nil
 		}
 		payload, ready, e := approvalPayload(ctx, tx, t, c.Destination)
 		if e != nil {
@@ -695,7 +745,8 @@ func (s *Store) Cancel(ctx context.Context, id string) error {
 	})
 }
 func (s *Store) Retry(ctx context.Context, id string) error {
-	return s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
+	replan := false
+	err := s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
 		t, e := get(ctx, tx, id)
 		if e != nil {
 			return e
@@ -703,9 +754,36 @@ func (s *Store) Retry(ctx context.Context, id string) error {
 		if t.Status != "failed" && t.Status != "blocked" && t.Status != "cancelled" && t.Status != "waiting_approval" {
 			return ErrConflict
 		}
+		if _, e = s.reconcileTaskPolicy(ctx, tx, &t, now); e != nil {
+			return e
+		}
+		legacy, policyErr := legacyContextUnbound(ctx, tx, t)
+		if policyErr != nil {
+			return policyErr
+		}
+		if legacy || t.ErrorCode == "context_replan_required" {
+			replan = true
+			return nil
+		}
+		t.RequireApproval = taskRequiresApproval(t)
 		c, ok := s.capabilities[t.Kind]
+		c = effectiveCapability(c, taskRequiresApproval(t))
 		if !ok || !c.Available {
 			return ErrConflict
+		}
+		current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration)
+		if contextErr != nil {
+			return contextErr
+		}
+		if !current {
+			return ErrConflict
+		}
+		t.Risk = c.Risk
+		if t.Level > c.MaxLevel {
+			t.Level = c.MaxLevel
+		}
+		if approvalRequired(c) && t.Level > 4 {
+			t.Level = 4
 		}
 		if t.Status == "failed" || t.Status == "cancelled" {
 			var active int
@@ -728,6 +806,10 @@ func (s *Store) Retry(ctx context.Context, id string) error {
 		}
 		return save(ctx, tx, &t, now, "retried", "")
 	})
+	if err == nil && replan {
+		return fmt.Errorf("%w: context_replan_required", ErrConflict)
+	}
+	return err
 }
 func (s *Store) Snapshot(ctx context.Context) (snap Snapshot, err error) {
 	snap = Snapshot{Runs: []Run{}, Tasks: []Task{}, Inbox: []InboxItem{}, Outbox: []Approval{}, Events: []Event{}, Capabilities: append([]Capability{}, s.opts.Capabilities...)}
@@ -740,6 +822,14 @@ func (s *Store) Snapshot(ctx context.Context) (snap Snapshot, err error) {
 		if e != nil {
 			return e
 		}
+		snap.Context, e = readContext(ctx, tx, `SELECT body FROM agent_context_items`+contextOrder, 500)
+		if e != nil {
+			return e
+		}
+		if e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_context_items`).Scan(&snap.ContextCount); e != nil {
+			return e
+		}
+		snap.ContextTruncated = snap.ContextCount > len(snap.Context)
 		for _, t := range snap.Tasks {
 			snap.Inbox = append(snap.Inbox, InboxItem{ID: t.ID, SourceKey: t.SourceKey, TaskID: t.ID, Title: t.Title, CreatedAt: t.CreatedAt})
 		}

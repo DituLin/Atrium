@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DituLin/Atrium/internal/agentcontext"
 	"github.com/DituLin/Atrium/internal/agentcore"
 	"github.com/DituLin/Atrium/internal/agenttools"
 	"github.com/DituLin/Atrium/internal/homemcp"
@@ -61,14 +62,17 @@ func (t *Tools) Execute(ctx context.Context, kind string, raw json.RawMessage) (
 		if decode(raw, &in) != nil || len(in.Text) == 0 || len(in.Text) > 65536 {
 			return agentcore.Result{}, errors.New("invalid_digest_input")
 		}
+		items, err := agentcontext.Extract(in.Text, agentcontext.Options{SourceID: "task-context", BasePriority: 50, Now: time.Now()})
+		if err != nil {
+			return agentcore.Result{}, errors.New("invalid_digest_context")
+		}
 		todos := []string{}
-		for _, line := range strings.Split(in.Text, "\n") {
-			s := strings.TrimSpace(line)
-			if strings.HasPrefix(s, "- [ ] ") || strings.HasPrefix(s, "TODO:") {
-				todos = append(todos, s)
+		for _, item := range items {
+			if item.Kind == "action" && item.State == "open" {
+				todos = append(todos, "- [ ] "+item.Text)
 			}
 		}
-		data, _ := json.Marshal(map[string]any{"todos": todos, "source_sha256": digest(in.Text), "characters": len([]rune(in.Text))})
+		data, _ := json.Marshal(map[string]any{"todos": todos, "context": items, "source_sha256": digest(in.Text), "characters": len([]rune(in.Text))})
 		content := "# " + in.Title + "\n\n## Open items\n\n" + strings.Join(todos, "\n") + "\n\n## Source context\n\n" + in.Text
 		return t.artifact(content, "Context reviewed; open items extracted", data)
 	case "repo.inspect":
@@ -254,7 +258,7 @@ func (t *Tools) AtriumSnapshot(ctx context.Context) (json.RawMessage, error) {
 
 func sourceSpec(s Source, content string) agentcore.TaskSpec {
 	input, _ := json.Marshal(TextInput{Title: s.Name, Text: content})
-	return agentcore.TaskSpec{Kind: "context.digest", Title: "Review " + s.Name, Input: input, SourceKey: fmt.Sprintf("source:%s:%s", s.Name, digest(content)), Priority: s.Priority, Category: "context"}
+	return agentcore.TaskSpec{Kind: "context.digest", Title: "Review " + s.Name, Input: input, SourceKey: fmt.Sprintf("source-v2:%s:%s", s.Name, digest(fmt.Sprintf("%d:%s", s.Priority, content))), Priority: s.Priority, Category: "context"}
 }
 
 // Remove transport observation clocks from change identity, while preserving facts/dates.

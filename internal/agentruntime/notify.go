@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/DituLin/Atrium/internal/agentcore"
 )
@@ -76,7 +77,9 @@ func (e *Engine) Notify(ctx context.Context) error {
 		}
 	}
 	script := fmt.Sprintf(`display notification "%d decisions await review in your local Agent dashboard." with title "Atrium Agent"`, count)
-	if _, err = runBounded(ctx, "/usr/bin/osascript", []string{"-e", script}, "", []string{"PATH=/usr/bin:/bin"}, nil); err != nil {
+	notifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err = runBounded(notifyCtx, "/usr/bin/osascript", []string{"-e", script}, "", []string{"PATH=/usr/bin:/bin"}, nil); err != nil {
 		return errors.New("desktop_notification_failed")
 	}
 	// The marker contains only a digest; losing it may duplicate a notification, never an action.

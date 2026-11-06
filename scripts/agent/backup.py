@@ -268,7 +268,7 @@ def database_check(root, records):
         if db.execute('PRAGMA integrity_check').fetchmany(2) != [('ok',)]:
             fail('database_integrity_failed')
         versions = db.execute('SELECT version FROM agent_meta WHERE id=1').fetchall()
-        if versions not in ([(1,)], [(2,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)]):
             fail('unsupported_database_schema')
         version = versions[0][0]
         counts = {}

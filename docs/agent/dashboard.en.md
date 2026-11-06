@@ -6,11 +6,15 @@ The console is embedded in the Agent binary by `internal/agentserver`; it needs 
 
 ## Workflow
 
-After connecting, browse Overview, Inbox, Outbox, Tasks, Audit and Tools. The page refreshes every 5 seconds and suspends automatic refresh while hidden. Tasks show autonomy level, state, attempts, dependencies, structured results and deliverables. Operators can cancel, retry or renew approval. Audit includes both task events and individual execution attempts.
+After connecting, browse Overview, Personal Context, Inbox, Outbox, Tasks, Audit and Tools. The page refreshes every 5 seconds and suspends automatic refresh while hidden. Tasks show autonomy level, state, attempts, dependencies, structured results and deliverables. Operators can cancel, retry or renew approval. Audit includes both task events and individual execution attempts.
+
+Personal Context is read-only: it shows sources, state, priority explanations, explicit due dates, and original evidence with line numbers. Active items come first, followed by descending priority within each group. Expand evidence to see source revision and observation timestamps; routine refresh preserves expanded entries. `not_observed` means an item no longer appeared in the source, not that it was completed. Conflicts retain contradictory evidence for human review. This view offers no fact editing or model approval. Truncated snapshots explicitly show loaded and total counts. Lock clears records and evidence, and delayed responses cannot restore them.
 
 For text tasks, enter a goal and instructions. Context digestion, document drafting and planning accept text; other capabilities accept their defined fields through advanced JSON. “Submit for delivery confirmation” on a completed task includes the artifact manifest in a `delivery.review` task. That capability writes a local delivery receipt; it does not send email or publish externally.
 
 Document drafting and task planning default to sensitive operations that share data with the configured external model. Outbox explicitly labels external model data sharing and shows the exact input plus completed-dependency summaries, full-result hashes and links to the original task evidence. Local delivery has a separate label and is not presented as external sending. Sensitive tasks with dependencies only create actionable approval requests after those dependencies complete.
+
+When model-generated `research.fetch` / `browser.inspect` requests enter Outbox, the console explicitly labels a model-generated web request and explains that the full URL, including path and query parameters, will be sent to that address and may redirect to the allowed hosts listed in the approval. The “Destination” section displays the allowed-host list; review it together with the exact URL. Approval to generate a plan does not approve those URLs; review the exact request input. URLs remain plain text, without automatic requests or outbound links.
 
 Outbox displays the complete action payload, approval digest and expiry. Approval binds the current digest and task version; stale or duplicate approval returns a conflict. Expired requests can be renewed. Sensitive content is displayed as text, never rendered as HTML. Downloads must correspond to an artifact manifest in a successful task; the server verifies the path, byte count and SHA-256 and always serves an attachment.
 
@@ -22,7 +26,7 @@ Every API request uses `Authorization: Bearer <token>`. Every POST additionally 
 
 | Method and route | Input / behavior |
 | --- | --- |
-| `GET /api/snapshot` | Tasks, Inbox, Outbox, events, execution attempts and capabilities; task lease tokens removed |
+| `GET /api/snapshot` | Tasks, Inbox, Outbox, events, execution attempts, capabilities and read-only `context`, `context_count` / `context_truncated`; task lease tokens removed |
 | `GET /api/tasks/history?limit=50&before=<id>` | 1–200 historical terminal tasks per page; returns `tasks` and `next_cursor` |
 | `GET /api/tasks/<id>` | Complete historical task with lease token removed |
 | `POST /api/tasks` | `kind,title,input,source_key,dependencies,requested_level,priority,category`; 201 for new task, 200 for idempotent replay |
@@ -48,3 +52,15 @@ python3 scripts/agent/dashboard-smoke.py --binary /tmp/atrium-agent
 Use `--browser-channel chrome` for installed Chrome or `--playwright-module /absolute/path/to/playwright` to reuse a package. `--output-dir /private/path/to/evidence` writes synthetic screenshots. The script creates a separate temporary configuration, random loopback port and private database, stops its service and removes state afterward, and never uses production household records.
 
 Real Chrome acceptance on 2026-11-06 covered 1440px desktop and 390px mobile layouts, reduced motion, text task creation, artifact download, completed local delivery after human approval, history loading, execution records, lock, absence of browser persistence, and preventing a delayed history response from repopulating private DOM after lock. There was no horizontal overflow and zero JavaScript errors. API tests separately cover authentication, origin checks, body limits, lease redaction, stale approvals, retry/cancel, artifact tampering and directory escape. This acceptance does not establish external message delivery or live model connectivity.
+
+Run real-ledger personal-context browser acceptance with `--context-fixture`:
+
+```sh
+python3 scripts/agent/dashboard-smoke.py --binary /path/to/atrium-agent \
+  --browser-channel chrome --context-fixture \
+  --playwright-module /path/to/playwright
+```
+
+This mode creates a temporary synthetic Markdown source, then removes one item. It checks real snapshot priority, due dates, conflicting evidence, retained history, literal HTML text, read-only interaction, and delayed snapshots after lock. It reads no production sources and makes no model calls.
+
+Extended real Chrome acceptance passed on 2026-11-07: a temporary source populated the real context ledger; ordering, due date, dual conflicting evidence, and history retained after removal were verified for six records. Desktop/mobile layout, delayed snapshots after lock, and literal HTML text passed with zero JavaScript errors and no horizontal overflow. Empty/truncated snapshots and both model-generated web request kinds were checked separately using explicit presentation fixtures, without approving or visiting external URLs. See the [sanitized acceptance record](evidence/dashboard-context-2026-11-07.json).
