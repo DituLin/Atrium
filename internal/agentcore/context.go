@@ -51,7 +51,6 @@ type ContextItem struct {
 func migrateContext(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `
  CREATE TABLE IF NOT EXISTS agent_context_sources(source TEXT PRIMARY KEY,revision TEXT NOT NULL,digest TEXT NOT NULL,active INTEGER NOT NULL,generation INTEGER NOT NULL,first_seen TEXT NOT NULL,last_seen TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS agent_context_metadata(source TEXT PRIMARY KEY REFERENCES agent_context_sources(source),body TEXT NOT NULL CHECK(json_valid(body)));
  CREATE INDEX IF NOT EXISTS agent_context_sources_active ON agent_context_sources(active,source);
  CREATE TABLE IF NOT EXISTS agent_context_items(id TEXT PRIMARY KEY,source TEXT NOT NULL REFERENCES agent_context_sources(source),item_key TEXT NOT NULL,present INTEGER NOT NULL,rank INTEGER NOT NULL,priority INTEGER NOT NULL,updated_at TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),UNIQUE(source,item_key));
  CREATE INDEX IF NOT EXISTS agent_context_rank ON agent_context_items(rank,priority DESC,updated_at DESC,id);
@@ -60,6 +59,14 @@ func migrateContext(ctx context.Context, tx *sql.Tx) error {
  UPDATE agent_meta SET version=3 WHERE id=1;`)
 	return err
 }
+
+// Structured source metadata is additive to schema 3. Older schema-3 stores
+// already have context sources, so this must run independently of migrateContext.
+func ensureContextMetadata(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agent_context_metadata(source TEXT PRIMARY KEY REFERENCES agent_context_sources(source),body TEXT NOT NULL CHECK(json_valid(body)))`)
+	return err
+}
+
 func contextText(value string, max int) bool {
 	return strings.TrimSpace(value) != "" && len(value) <= max && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }

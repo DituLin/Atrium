@@ -60,5 +60,21 @@
     "fixed_safe_arithmetic_before_failed_after_passed": true,
     "daemon_patch_test_status": "unverified",
     "vm_runner_not_yet_connected": true
+  },
+  "schema_three_upgrade": {
+    "initial_release": "5cddfd6",
+    "initial_readiness": "failed_missing_agent_context_metadata",
+    "rollback_release": "10ee967",
+    "rollback_tasks": 16,
+    "rollback_runs": 18,
+    "rollback_pending": 1,
+    "production_model_attempts": 0,
+    "regression_red_confirmed": true,
+    "fix": "Unconditional idempotent metadata creation within Store.Open transaction",
+    "actual_backup_copy_open_only": "passed",
+    "existing_tables_unchanged": 10,
+    "original_backup_unchanged": true,
+    "engine_started_on_backup_copy": false,
+    "independent_review": "passed"
   }
 }

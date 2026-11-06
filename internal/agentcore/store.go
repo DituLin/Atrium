@@ -142,6 +142,9 @@ func Open(path string, opts Options) (*Store, error) {
 	if e = ensureDevelopmentDeliveries(ctx, tx); e != nil {
 		return fail(e)
 	}
+	if e = ensureContextMetadata(ctx, tx); e != nil {
+		return fail(e)
+	}
 	if e = ensureCapabilityHealthIndexes(ctx, tx); e != nil {
 		return fail(e)
 	}
