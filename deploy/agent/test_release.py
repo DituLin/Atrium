@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import json
 import tempfile
 import unittest
 
@@ -72,6 +74,24 @@ class ReleaseTests(unittest.TestCase):
         other.mkdir()
         with self.assertRaisesRegex(ValueError, 'regular committed'):
             release.copy_files(source, other)
+
+    def test_exported_runner_imports_and_public_agent_guides_are_complete(self):
+        repository = HERE.parents[1]
+        output = self.root / 'complete-runtime'
+        output.mkdir()
+        release.copy_files(repository, output)
+        # Test the actual exported entry point with its sibling imports, not the
+        # source checkout. Missing controller or dependency files must fail here.
+        for entry in ('runner-job.py', 'runner.py', 'runner-fetch-image.py'):
+            checked = subprocess.run([sys.executable, '-B', str(output / 'deploy/agent' / entry), '--help'], cwd=output, capture_output=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr.decode())
+        lock = json.loads((output / 'deploy/agent/runner-lock.json').read_text())
+        self.assertIn('@sha256:', lock['go_image']['reference'])
+        self.assertTrue((output / 'deploy/agent/runner-colima.yaml').is_file())
+        for guide in (repository / 'docs/agent').rglob('*'):
+            if guide.is_file() and guide.suffix in ('.md', '.json'):
+                relative = guide.relative_to(repository)
+                self.assertEqual((output / relative).read_bytes(), guide.read_bytes(), str(relative))
 
     def test_source_license_and_ancestor_symlinks_rejected(self):
         source = self.root / 'linked-source'

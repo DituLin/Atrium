@@ -51,5 +51,19 @@
     "fixed scoped offline Go command; no complete coverage guarantee",
     "no general L5 claim",
     "VM login startup and long-term acceptance remain separate"
-  ]
+  ],
+  "release_packaging_regression": {
+    "initial_release": "ef3ffd4",
+    "initial_readiness": "failed_missing_allowlisted_runner_dependencies",
+    "task_execution_started": false,
+    "rollback_release": "6d4e274",
+    "rollback_tasks": 17,
+    "rollback_runs": 19,
+    "rollback_pending": 1,
+    "production_model_attempts": 0,
+    "regression_red_confirmed": true,
+    "exported_entrypoint_and_sibling_imports_test": "passed",
+    "all_public_agent_guides_and_evidence_exported": "passed",
+    "release_boundary_tests_after_fix": 8
+  }
 }
