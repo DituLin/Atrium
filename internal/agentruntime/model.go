@@ -72,7 +72,7 @@ func (t *Tools) model(ctx context.Context, mode, prompt string) (ModelOutput, er
 		sources = append(sources, id)
 	}
 	sort.Strings(sources)
-	request, _ := json.Marshal(map[string]any{"mode": mode, "prompt": prompt, "context": map[string]any{"capabilities": t.Config.Capabilities(), "document_sources": sources, "research_hosts": t.Config.ResearchHosts}})
+	request, _ := json.Marshal(map[string]any{"mode": mode, "prompt": prompt, "context": map[string]any{"capabilities": t.Config.Capabilities(), "document_sources": sources, "development_sources": t.Config.developmentIDs(), "research_hosts": t.Config.ResearchHosts}})
 	raw, err := runBounded(ctx, t.Config.NodePath, []string{t.Config.AdapterPath}, t.Config.DataDir, env, request)
 	if err != nil {
 		return out, err
@@ -92,12 +92,13 @@ func validatePlan(plan []PlanStep) error {
 		return errors.New("invalid_plan_size")
 	}
 	seen := map[string]bool{}
+	steps := map[string]PlanStep{}
 	for _, step := range plan {
 		if step.ID == "" || len(step.ID) > 64 || seen[step.ID] || step.Title == "" || len(step.Title) > 200 || len(step.Input) > 65536 || !json.Valid(step.Input) {
 			return errors.New("invalid_plan_step")
 		}
 		switch step.Kind {
-		case "context.digest", "document.draft", "repo.inspect", "atrium.snapshot", "research.fetch", "document.extract", "browser.inspect":
+		case "development.snapshot", "development.propose", "context.digest", "document.draft", "repo.inspect", "atrium.snapshot", "research.fetch", "document.extract", "browser.inspect":
 		default:
 			return errors.New("plan_tool_not_allowed")
 		}
@@ -106,7 +107,24 @@ func validatePlan(plan []PlanStep) error {
 				return errors.New("plan_requires_topological_order")
 			}
 		}
+		if step.Kind == "development.snapshot" || step.Kind == "development.propose" {
+			input, err := developmentRequest(step.Input, step.Kind == "development.propose")
+			if err != nil {
+				return err
+			}
+			if step.Kind == "development.propose" {
+				if len(step.Dependencies) != 1 {
+					return errors.New("development_snapshot_dependency_required")
+				}
+				parent := steps[step.Dependencies[0]]
+				selected, err := developmentRequest(parent.Input, false)
+				if parent.Kind != "development.snapshot" || err != nil || selected.RepositoryID != input.RepositoryID {
+					return errors.New("development_snapshot_mismatch")
+				}
+			}
+		}
 		seen[step.ID] = true
+		steps[step.ID] = step
 	}
 	return nil
 }
@@ -147,7 +165,7 @@ func (c Config) modelFingerprint() (string, error) {
 		}
 		modules[filepath.Base(path)] = digest(string(data))
 	}
-	raw, _ := json.Marshal(map[string]any{"modules": modules, "environment": env, "adapter": digest(string(adapter)), "adapter_path": c.AdapterPath, "node_path": c.NodePath, "sources": sources, "hosts": c.ResearchHosts, "ips": c.ResearchIPs, "model_plans": c.ModelPlans, "data_policy": c.ModelDataPolicy})
+	raw, _ := json.Marshal(map[string]any{"modules": modules, "environment": env, "adapter": digest(string(adapter)), "adapter_path": c.AdapterPath, "node_path": c.NodePath, "sources": sources, "hosts": c.ResearchHosts, "ips": c.ResearchIPs, "model_plans": c.ModelPlans, "data_policy": c.ModelDataPolicy, "development_sources": c.DevelopmentSources})
 	return digest(string(raw)), nil
 }
 

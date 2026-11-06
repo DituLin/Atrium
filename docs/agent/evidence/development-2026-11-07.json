@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-07",
+  "synthetic_only": true,
+  "status": "passed",
+  "tasks": 3,
+  "runs": 3,
+  "simulated_test_approvals": 2,
+  "live_model": "existing Codex adapter; fixed fictional arithmetic source only",
+  "source_unchanged": true,
+  "restart_preserved_consent": true,
+  "artifact_hashes_verified": true,
+  "patch_applied_to_new_copy": true,
+  "foreground_fixed_fixture_before_failed_after_passed": true,
+  "daemon_verification": "unverified",
+  "general_isolated_runner": false,
+  "limits": [
+    "Foreground verifier accepts only the exact safe arithmetic source modulo whitespace before executing fixed Go tests.",
+    "This does not authorize private-source disclosure or production Outbox entries.",
+    "No original repository modification, autonomous test runner, PR publication or deployment by the proposed patch."
+  ]
+}

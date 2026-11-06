@@ -28,6 +28,10 @@ type TextInput struct {
 
 func (t *Tools) Execute(ctx context.Context, kind string, raw json.RawMessage) (agentcore.Result, error) {
 	switch kind {
+	case "development.snapshot":
+		return t.developmentSnapshot(ctx, raw)
+	case "development.propose":
+		return t.developmentPropose(ctx, raw)
 	case "research.fetch", "document.extract":
 		tool, err := agenttools.New(agenttools.Config{Sources: t.Config.DocumentSources, ResearchHosts: t.Config.ResearchHosts, ResearchIPs: t.Config.ResearchIPs, NativeParserPath: t.Config.NativeParserPath})
 		if err != nil {
@@ -98,14 +102,30 @@ func (t *Tools) Execute(ctx context.Context, kind string, raw json.RawMessage) (
 		return t.artifact(out.Text, out.Summary, out.Usage)
 	case "delivery.review":
 		var in struct {
-			Artifact agentcore.Artifact `json:"artifact"`
-			Note     string             `json:"note"`
+			Artifact  agentcore.Artifact   `json:"artifact"`
+			Artifacts []agentcore.Artifact `json:"artifacts,omitempty"`
+			Note      string               `json:"note"`
 		}
-		if decode(raw, &in) != nil || VerifyArtifact(t.Config.ArtifactDir, in.Artifact) != nil {
+		if decode(raw, &in) != nil || len(in.Artifacts) > 64 || len(in.Note) > 4096 {
 			return agentcore.Result{}, errors.New("invalid_delivery")
 		}
-		// A local delivery receipt, never an email/send/publish operation.
-		return t.artifact("# Approved delivery\n\n"+in.Note+"\n\nArtifact SHA-256: "+in.Artifact.SHA256+"\n", "Approved artifact delivered to local task center", nil)
+		artifacts := in.Artifacts
+		if len(artifacts) == 0 {
+			artifacts = []agentcore.Artifact{in.Artifact}
+		} else if in.Artifact.Path != "" && in.Artifact != artifacts[0] {
+			return agentcore.Result{}, errors.New("invalid_delivery")
+		}
+		seen := map[string]bool{}
+		receipt := "# Approved local delivery\n\n" + in.Note + "\n"
+		for _, a := range artifacts {
+			if seen[a.Path] || VerifyArtifact(t.Config.ArtifactDir, a) != nil {
+				return agentcore.Result{}, errors.New("invalid_delivery")
+			}
+			seen[a.Path] = true
+			receipt += "\nArtifact SHA-256: " + a.SHA256 + " (" + a.MediaType + ")\n"
+		}
+		// A local receipt only: no code application, execution, message or publishing.
+		return t.artifact(receipt, "Approved artifacts delivered to local task center", nil)
 	case "atrium.snapshot":
 		var in struct{}
 		if decode(raw, &in) != nil {

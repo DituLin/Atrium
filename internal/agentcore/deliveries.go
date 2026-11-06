@@ -68,7 +68,7 @@ func (s *Store) AcknowledgeDelivery(ctx context.Context, id string) error {
 		if e != nil {
 			return e
 		}
-		if t.Status != "succeeded" || t.Kind != "document.draft" || len(t.Result.Artifacts) == 0 {
+		if t.Status != "succeeded" || (t.Kind != "document.draft" && t.Kind != "development.propose") || len(t.Result.Artifacts) == 0 {
 			return ErrConflict
 		}
 		var count int
@@ -81,4 +81,32 @@ func (s *Store) AcknowledgeDelivery(ctx context.Context, id string) error {
 		_, e = tx.ExecContext(ctx, `DELETE FROM agent_delivery_queue WHERE task_id=?`, id)
 		return e
 	})
+}
+
+// The trigger also marks this extension as installed. Its creation and one-time
+// historical backfill are atomic, so upgrading an existing schema-3 database
+// cannot miss proposals completed by an earlier process or rescan all history on
+// every startup.
+func ensureDevelopmentDeliveries(ctx context.Context, tx *sql.Tx) error {
+	var installed int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='agent_development_completed'`).Scan(&installed); err != nil {
+		return err
+	}
+	if installed != 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+ CREATE TRIGGER agent_development_completed AFTER UPDATE ON agent_tasks
+ WHEN json_extract(NEW.body,'$.kind')='development.propose'
+ AND json_extract(NEW.body,'$.status')='succeeded'
+ AND json_extract(OLD.body,'$.status')!='succeeded'
+ AND json_array_length(NEW.body,'$.result.artifacts')>0
+ BEGIN INSERT OR IGNORE INTO agent_delivery_queue(task_id) VALUES(NEW.id); END;
+ INSERT OR IGNORE INTO agent_delivery_queue(task_id)
+ SELECT t.id FROM agent_tasks t
+ WHERE json_extract(t.body,'$.kind')='development.propose'
+ AND json_extract(t.body,'$.status')='succeeded'
+ AND json_array_length(t.body,'$.result.artifacts')>0
+ AND NOT EXISTS(SELECT 1 FROM agent_tasks d WHERE d.source_key='delivery:'||t.id||':'||json_extract(t.body,'$.result.artifacts[0].sha256'));`)
+	return err
 }

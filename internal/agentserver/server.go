@@ -294,7 +294,20 @@ func (s *server) artifact(w http.ResponseWriter, r *http.Request, id, index stri
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(manifest.Path)}))
+	// Keep storage identity stable while giving downloaded binary bundles a usable
+	// filename. Unknown media remain plain attachments and never become HTML.
+	extension := ".txt"
+	switch manifest.MediaType {
+	case "application/zip":
+		extension = ".zip"
+	case "application/json":
+		extension = ".json"
+	case "text/x-diff":
+		extension = ".patch"
+	case "text/markdown":
+		extension = ".md"
+	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": hex.EncodeToString(digest[:]) + extension}))
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(200)
 	_, _ = w.Write(body)

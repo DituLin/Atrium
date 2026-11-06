@@ -51,11 +51,13 @@ L1–L5 表示当前任务的自主完成程度，实际等级受到能力上限
 - `research.fetch`：从精确主机白名单获取有界 HTTPS 内容，拒绝私有与保留地址。
 - `browser.inspect`：取得同样受限的网页后，在禁用脚本、禁止网络的隔离 Chromium 中提取文本。
 - `document.extract`：按操作员配置的源 ID 读取 TXT/Markdown/CSV/DOCX/XLSX；PDF 需要独立安装 Atrium 原生解析助手。
-- `delivery.review`：批准后核对原产物哈希，生成本地交付回执。
+- `development.snapshot`：读取已登记仓库固定提交中的明确文件集合，不执行仓库代码。
+- `development.propose`：获准共享快照后生成结构化变更，由宿主静态校验并交付差异、清单和候选 ZIP；这是 L3 中间成果，尚不自动测试或改写原仓库。见[研发补丁候选](development.md)。
+- `delivery.review`：批准后核对全部选定产物哈希，生成本地交付回执。
 
 模型配置只通过一个 0600 JSON 环境文件注入到单独子进程；可用变量和 Pi/Codex/Superagent 配置见[适配器说明](../../adapters/agent/README.md)。进程有时间与输出上限，取消会终止进程组。不要把当前聊天中的连接器权限当作后台服务自动拥有的权限。
 
-`model_data_policy` 默认 `approval`：`task.plan` 与 `document.draft` 在调用外部模型前进入 Outbox。确认显示主模型与可选 Superagent 接收方、准确输入、依赖成果及其哈希；依赖未完成时不会提前申请确认。参数、依赖成果或配置策略变化会使原授权失效。`operator-approved` 只适用于操作员已明确授权的模型与数据范围，不是关闭所有人工确认。模型配置或适配器更新后须重启服务。模型生成的 `research.fetch` 和 `browser.inspect` 子任务还会针对具体 URL 申请独立确认，显示可接收请求的主机（包括允许的重定向站点）；批准规划不等于批准向新网址传输查询参数。宿主强制的确认不能被模型输出移除。
+`model_data_policy` 默认 `approval`：`task.plan`、`document.draft` 与 `development.propose` 在调用外部模型前进入 Outbox。确认显示主模型与可选 Superagent 接收方、准确输入、依赖成果及其哈希；依赖未完成时不会提前申请确认。参数、依赖成果或配置策略变化会使原授权失效。`operator-approved` 只适用于操作员已明确授权的模型与数据范围，不是关闭所有人工确认。模型配置或适配器更新后须重启服务。模型生成的 `research.fetch` 和 `browser.inspect` 子任务还会针对具体 URL 申请独立确认，显示可接收请求的主机（包括允许的重定向站点）；批准规划不等于批准向新网址传输查询参数。宿主强制的确认不能被模型输出移除。
 
 每小时执行次数在数据库事务中限制，并在重启后保留；默认 24 次、2 个 worker、单任务 120 秒。Pi 有输出 token 上限；Codex CLI 的硬 token 上限未获验证，只承诺超时、输出字节和执行次数限制。费用未知时不报告为零。`max_storage_mb` 默认 1024 MiB，按数据库、WAL、产物、计划与日志统计，超限停止新感知和工具执行；它是准入保护，不是严格磁盘配额，并发写入及账本元数据可能小幅超出。活动任务最多 2000 个，终态任务保留并分页查询。服务日志轮转为单文件 10 MiB、最多 3 个旧文件、保留 7 天。
 

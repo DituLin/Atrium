@@ -21,32 +21,33 @@ type Source struct {
 	PlanUnstructured bool   `json:"plan_unstructured,omitempty"`
 }
 type Config struct {
-	DocumentSources      map[string]string   `json:"document_sources"`
-	ResearchIPs          map[string][]string `json:"research_ips"`
-	ResearchHosts        []string            `json:"research_hosts"`
-	NativeParserPath     string              `json:"native_parser_path"`
-	BrowserChannel       string              `json:"browser_channel"`
-	BrowserAdapterPath   string              `json:"browser_adapter_path"`
-	DataDir              string              `json:"data_dir"`
-	Listen               string              `json:"listen"`
-	ArtifactDir          string              `json:"-"`
-	Workspace            string              `json:"workspace"`
-	Sources              []Source            `json:"sources"`
-	Workers              int                 `json:"workers"`
-	PollSeconds          int                 `json:"poll_seconds"`
-	TaskTimeoutSeconds   int                 `json:"task_timeout_seconds"`
-	MaxStorageMB         int                 `json:"max_storage_mb"`
-	MaxTasksPerHour      int                 `json:"max_tasks_per_hour"`
-	NodePath             string              `json:"node_path"`
-	AdapterPath          string              `json:"adapter_path"`
-	ModelEnvFile         string              `json:"model_env_file"`
-	MCPConfig            string              `json:"mcp_config"`
-	PerceiveAtrium       bool                `json:"perceive_atrium"`
-	DesktopNotifications bool                `json:"desktop_notifications"`
-	ModelDestination     string              `json:"-"`
-	ModelFingerprint     string              `json:"-"`
-	ModelDataPolicy      string              `json:"model_data_policy"`
-	ModelPlans           bool                `json:"model_plans"`
+	DevelopmentSources   map[string]DevelopmentSource `json:"development_sources"`
+	DocumentSources      map[string]string            `json:"document_sources"`
+	ResearchIPs          map[string][]string          `json:"research_ips"`
+	ResearchHosts        []string                     `json:"research_hosts"`
+	NativeParserPath     string                       `json:"native_parser_path"`
+	BrowserChannel       string                       `json:"browser_channel"`
+	BrowserAdapterPath   string                       `json:"browser_adapter_path"`
+	DataDir              string                       `json:"data_dir"`
+	Listen               string                       `json:"listen"`
+	ArtifactDir          string                       `json:"-"`
+	Workspace            string                       `json:"workspace"`
+	Sources              []Source                     `json:"sources"`
+	Workers              int                          `json:"workers"`
+	PollSeconds          int                          `json:"poll_seconds"`
+	TaskTimeoutSeconds   int                          `json:"task_timeout_seconds"`
+	MaxStorageMB         int                          `json:"max_storage_mb"`
+	MaxTasksPerHour      int                          `json:"max_tasks_per_hour"`
+	NodePath             string                       `json:"node_path"`
+	AdapterPath          string                       `json:"adapter_path"`
+	ModelEnvFile         string                       `json:"model_env_file"`
+	MCPConfig            string                       `json:"mcp_config"`
+	PerceiveAtrium       bool                         `json:"perceive_atrium"`
+	DesktopNotifications bool                         `json:"desktop_notifications"`
+	ModelDestination     string                       `json:"-"`
+	ModelFingerprint     string                       `json:"-"`
+	ModelDataPolicy      string                       `json:"model_data_policy"`
+	ModelPlans           bool                         `json:"model_plans"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -124,6 +125,9 @@ func (c *Config) Validate() error {
 	if _, err := agenttools.New(agenttools.Config{Sources: c.DocumentSources, ResearchHosts: c.ResearchHosts, ResearchIPs: c.ResearchIPs, NativeParserPath: c.NativeParserPath}); err != nil {
 		return errors.New("invalid document or research configuration")
 	}
+	if err := c.validateDevelopmentSources(); err != nil {
+		return err
+	}
 	c.ArtifactDir = filepath.Join(c.DataDir, "artifacts")
 	if c.ModelEnvFile != "" && c.AdapterPath != "" {
 		fingerprint, err := c.modelFingerprint()
@@ -164,6 +168,8 @@ func (c Config) Capabilities() []agentcore.Capability {
 	networkPolicy := digest(string(networkSettings))
 	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
+		{Name: "development.snapshot", PolicyRef: c.developmentFingerprint(), Risk: "read", MaxLevel: 5, Available: len(c.DevelopmentSources) > 0},
+		{Name: "development.propose", PolicyRef: digest(c.ModelFingerprint + ":" + c.developmentFingerprint()), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.DevelopmentSources) > 0},
 		{Name: "research.fetch", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 5, Available: len(c.ResearchHosts) > 0},
 		{Name: "document.extract", Risk: "read", MaxLevel: 5, Available: len(c.DocumentSources) > 0},
 		{Name: "browser.inspect", PolicyRef: networkPolicy, Destination: networkDestination, Risk: "read", MaxLevel: 5, Available: c.NodePath != "" && c.BrowserAdapterPath != "" && len(c.ResearchHosts) > 0},

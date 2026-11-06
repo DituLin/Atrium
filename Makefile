@@ -101,7 +101,7 @@ build-agent:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN_DIR)/atrium-agent ./cmd/atrium-agent
 
 test-agent:
-	go test -race ./internal/agentcontext ./internal/agentcore ./internal/agentruntime ./internal/agentserver ./internal/agenttools ./cmd/atrium-agent
+	go test -race ./internal/agentcontext ./internal/agentdevelopment ./internal/agentcore ./internal/agentruntime ./internal/agentserver ./internal/agenttools ./cmd/atrium-agent
 	python3 -m unittest discover -s scripts/agent -p 'test_*.py'
 	python3 -m unittest discover -s deploy/agent -p 'test_release.py'
 	cd adapters/agent && npm test

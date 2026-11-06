@@ -25,6 +25,7 @@
   "document_sources": {
     "project-guide": "/path/to/Atrium/README.md"
   },
+  "development_sources": {},
   "research_hosts": [
     "raw.githubusercontent.com",
     "github.com"

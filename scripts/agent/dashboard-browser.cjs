@@ -168,6 +168,9 @@ const fs = require("node:fs");
       animations: "disabled",
     });
   let approvalPresentationKind = "document.draft";
+  // Valid empty ZIP: synthetic presentation fixture, not a model-produced archive.
+  const syntheticZip = Buffer.from("504b05060000000000000000000000000000000000000000", "hex");
+  let syntheticProposal;
   let unexpectedWebRequest = false;
   page.on("request", (request) => { if (request.url().startsWith("https://docs.example.org/")) unexpectedWebRequest = true; });
   // Presentation-only fixture: verify explicit external-model sharing language
@@ -176,6 +179,15 @@ const fs = require("node:fs");
     const response = await route.fetch();
     const data = await response.json();
     const source = data.tasks.find((task) => task.kind === "context.digest");
+    if (approvalPresentationKind === "development.propose") {
+      for (const name of ["development.snapshot", "development.propose"]) {
+        data.capabilities = data.capabilities.filter(c => c.name !== name);
+        data.capabilities.push({ name, available: true, max_level: 3, risk: "read" });
+      }
+      syntheticProposal = { id: "synthetic-patch-proposal", title: "Synthetic completed patch candidate", kind: "development.propose", status: "succeeded", level: 3, input: { repository_id: "synthetic-repo", goal: "Fix synthetic greeting" }, updated_at: new Date().toISOString(), result: { summary: "Synthetic static candidate only", artifacts: Array.from({ length: 4 }, (_, index) => ({ path: `synthetic-artifact-${index}.txt`, media_type: ["text/markdown", "text/x-diff", "application/json", "application/zip"][index], bytes: index === 3 ? syntheticZip.length : index + 1, sha256: String(index).repeat(64) })) } };
+      data.tasks.push(syntheticProposal);
+      data.tasks.push({ id: "synthetic-source-snapshot", title: "Synthetic completed source snapshot", kind: "development.snapshot", status: "succeeded", level: 3, input: { repository_id: "synthetic-repo" }, updated_at: new Date().toISOString() });
+    }
     data.outbox = [
       {
         id: "synthetic-model-approval",
@@ -186,8 +198,8 @@ const fs = require("node:fs");
         expires_at: new Date(Date.now() + 60000).toISOString(),
         payload: {
           kind: approvalPresentationKind,
-          destination: approvalPresentationKind === "document.draft" ? "synthetic-model" : "Allowed hosts, including redirects: docs.example.org, redirect.example.org",
-          input: approvalPresentationKind === "document.draft" ? { text: "Synthetic data only" } : { url: "https://docs.example.org/synthetic-path?query=synthetic-private-context" },
+          destination: ["document.draft", "development.propose"].includes(approvalPresentationKind) ? "synthetic-model" : "Allowed hosts, including redirects: docs.example.org, redirect.example.org",
+          input: approvalPresentationKind === "development.propose" ? { repository_id: "synthetic-repo", goal: "Fix synthetic <img src=x onerror=alert(1)> greeting" } : approvalPresentationKind === "document.draft" ? { text: "Synthetic data only" } : { url: "https://docs.example.org/synthetic-path?query=synthetic-private-context" },
           dependencies: [
             {
               task_id: source.id,
@@ -238,6 +250,62 @@ const fs = require("node:fs");
       throw Error("web approval renders active outbound link");
     await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
   }
+  approvalPresentationKind = "development.propose";
+  await refreshPage();
+  await page.locator("[data-view=outbox]").click();
+  await page.getByRole("button", { name: "查看具体操作 →", exact: true }).click();
+  const sourceDisclosure = await page.locator("#detail-body").innerText();
+  for (const phrase of ["源码共享与补丁候选", "完整源码", "不应用到原仓库", "本地交付确认也不授予应用权限", "synthetic-model", "Fix synthetic <img src=x onerror=alert(1)> greeting"])
+    if (!sourceDisclosure.includes(phrase)) throw Error("development disclosure missing " + phrase);
+  if (await page.locator("#detail-body img").count()) throw Error("development goal rendered as HTML");
+  await page.getByRole("button", { name: "确认共享源码并生成候选 →", exact: true }).waitFor();
+  await page.getByRole("button", { name: "查看完整证据 →", exact: true }).click();
+  await page.getByRole("button", { name: /^↓ 下载/ }).first().waitFor();
+  await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
+  // Form-only synthetic fixtures. Intercept creation; never approve or call a model.
+  let developmentCreated;
+  await page.route("**/api/tasks", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    developmentCreated = route.request().postDataJSON();
+    await route.fulfill({ status: 201, contentType: "application/json", body: "{}" });
+  });
+  await page.getByRole("button", { name: "＋ 新建任务", exact: true }).click();
+  await page.locator("#task-kind").selectOption("development.snapshot");
+  const snapshotTemplate = JSON.parse(await page.locator("#task-input").inputValue());
+  if (Object.keys(snapshotTemplate).join() !== "repository_id") throw Error("snapshot form invents source scope");
+  await page.locator("#task-kind").selectOption("development.propose");
+  await page.locator("#task-title").fill("Synthetic patch candidate");
+  await page.locator("#task-input").fill(JSON.stringify({ repository_id: "synthetic-repo", goal: "Fix synthetic greeting" }));
+  await page.getByRole("button", { name: "加入任务中心 →", exact: true }).click();
+  if (developmentCreated) throw Error("proposal submitted without source dependency");
+  await page.locator("#development-source").selectOption("synthetic-source-snapshot");
+  await page.locator("#task-input").fill(JSON.stringify({ repository_id: "wrong-repo", goal: "Fix synthetic greeting" }));
+  await page.getByRole("button", { name: "加入任务中心 →", exact: true }).click();
+  if (developmentCreated) throw Error("proposal submitted with mismatched repository");
+  await page.locator("#task-input").fill(JSON.stringify({ repository_id: "synthetic-repo", goal: "Fix synthetic greeting" }));
+  await page.getByRole("button", { name: "加入任务中心 →", exact: true }).click();
+  await page.locator("#create-dialog").waitFor({ state: "hidden" });
+  if (developmentCreated?.kind !== "development.propose" || developmentCreated.dependencies.join() !== "synthetic-source-snapshot" || Object.keys(developmentCreated.input).sort().join() !== "goal,repository_id") throw Error("development form contract incorrect");
+  developmentCreated = null;
+  await page.route("**/api/tasks/synthetic-patch-proposal", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(syntheticProposal) }));
+  await page.locator(".task-row").filter({ hasText: "Synthetic completed patch candidate" }).click();
+  await page.route("**/api/tasks/synthetic-patch-proposal/artifacts/3", route => route.fulfill({ status: 200, contentType: "application/zip", body: syntheticZip }));
+  const zipReady = page.waitForEvent("download");
+  await page.getByRole("button", { name: /^↓ 下载 synthetic-artifact-3\.txt/ }).click();
+  const zipDownload = await zipReady;
+  if (zipDownload.suggestedFilename() !== "3".repeat(64) + ".zip") throw Error("candidate ZIP download has incorrect suffix");
+  if (!fs.readFileSync(await zipDownload.path()).equals(syntheticZip)) throw Error("candidate ZIP download bytes changed");
+  await page.unroute("**/api/tasks/synthetic-patch-proposal/artifacts/3");
+  const candidateText = await page.locator("#detail-body").innerText();
+  if (!candidateText.includes("static_validated") || !candidateText.includes("unverified") || !candidateText.includes("未应用到原仓库")) throw Error("candidate verification limits missing");
+  await page.getByRole("button", { name: "提交交付确认 →", exact: true }).click();
+  const deliveryInput = JSON.parse(await page.locator("#task-input").inputValue());
+  if (deliveryInput.artifacts?.length !== 4 || deliveryInput.artifact) throw Error("candidate delivery omitted artifacts");
+  await page.getByRole("button", { name: "加入任务中心 →", exact: true }).click();
+  await page.locator("#create-dialog").waitFor({ state: "hidden" });
+  if (developmentCreated?.kind !== "delivery.review" || developmentCreated.dependencies.join() !== "synthetic-patch-proposal" || developmentCreated.input.artifacts.length !== 4) throw Error("candidate delivery lost manifest dependencies");
+  await page.unroute("**/api/tasks/synthetic-patch-proposal");
+  await page.unroute("**/api/tasks");
   if (unexpectedWebRequest) throw Error("web approval triggered an unapproved outbound request");
   await page.unroute("**/api/snapshot");
   await page.close();
@@ -345,6 +413,11 @@ const fs = require("node:fs");
       approvedDelivery: true,
       modelSharingPresentation: true,
       webRequestSharingPresentation: true,
+      developmentSharingPresentation: true,
+      developmentCreationPresentation: true,
+      developmentModelInvoked: false,
+      developmentBundleDeliveryPresentation: true,
+      candidateZipDownloadNameAndBytes: true,
       history: true,
       runLog: true,
       lock: true,

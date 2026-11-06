@@ -22,7 +22,7 @@ func (e *Engine) ReconcileDeliveries(ctx context.Context) error {
 		return err
 	}
 	for _, task := range tasks {
-		if task.Status != "succeeded" || task.Kind != "document.draft" || len(task.Result.Artifacts) == 0 {
+		if task.Status != "succeeded" || (task.Kind != "document.draft" && task.Kind != "development.propose") || len(task.Result.Artifacts) == 0 {
 			continue
 		}
 		artifact := task.Result.Artifacts[0]
@@ -30,6 +30,19 @@ func (e *Engine) ReconcileDeliveries(ctx context.Context) error {
 			continue
 		}
 		input, _ := json.Marshal(map[string]any{"artifact": artifact, "note": "Review the draft and approve local delivery. This does not send or publish content externally."})
+		if task.Kind == "development.propose" {
+			valid := len(task.Result.Artifacts) == 4
+			for _, entry := range task.Result.Artifacts {
+				if VerifyArtifact(e.Tools.Config.ArtifactDir, entry) != nil {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				continue
+			}
+			input, _ = json.Marshal(map[string]any{"artifact": artifact, "artifacts": task.Result.Artifacts, "note": "Review every attached patch, manifest and candidate ZIP before approving local delivery. Validation is static only; tests were not executed and the original repository was not modified. This approval does not apply, execute, send or publish the patch."})
+		}
 		_, _, err = e.Store.Enqueue(ctx, agentcore.TaskSpec{Kind: "delivery.review", Title: "Review: " + task.Title, Input: input, Dependencies: []string{task.ID}, SourceKey: "delivery:" + task.ID + ":" + artifact.SHA256, Priority: task.Priority, Category: "delivery"})
 		if err != nil {
 			return err

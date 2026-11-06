@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 let sessionGeneration = 0;
 let createDependencies = [];
+let createSnapshot = null;
 let historyCursor = "",
   historyDone = false;
 let token = "",
@@ -53,6 +54,8 @@ const viewLabels = {
 };
 const textKinds = new Set(["context.digest", "document.draft", "task.plan"]);
 const descriptions = {
+  "development.snapshot": "按已登记仓库 ID 导出固定提交的授权源码，原仓库保持不变。",
+  "development.propose": "选择已完成源码快照，填写 repository_id 与 goal。确认向配置的模型共享源码后，生成 L3 补丁候选；不运行测试、不应用到原仓库。",
   "research.fetch": "从允许的 HTTPS 主机检索公开资料，并校验网络边界。",
   "document.extract": "提取授权本地文档中的文字。",
   "browser.inspect": "在隔离浏览器中读取允许的公开网页正文。",
@@ -158,6 +161,9 @@ function lock() {
   };
   $("token").value = "";
   $("create-form").reset();
+  createDependencies = [];
+  createSnapshot = null;
+  $("development-source").replaceChildren();
   $("workspace").hidden = true;
   $("unlock-panel").hidden = false;
   $("connection").textContent = "● 已锁定";
@@ -311,6 +317,12 @@ function taskRow(task) {
   return row;
 }
 function approvalContext(approval) {
+  if (approval.payload?.kind === "development.propose") return {
+    label: "源码共享与补丁候选 / Source disclosure and patch proposal",
+    explanation: "将目标、已批准快照中的完整源码及清单发送给下方列出的模型接收方（以及已配置的安全检查服务）。请下载完整依赖证据，核对源码范围与目标。此次授权仅生成 L3 补丁候选并进行静态校验，不运行生成代码或测试，不应用到原仓库；本地交付确认也不授予应用权限。",
+    confirm: "确认共享源码并生成候选 →",
+  };
+
   const kind =
     approval.payload?.kind ||
     snapshot.tasks.find((task) => task.id === approval.task_id)?.kind;
@@ -667,6 +679,10 @@ function showTask(task) {
     detailSection("任务 ID", task.id),
     detailSection("任务输入 / Input", task.input, true),
   );
+  if (task.kind === "development.propose") body.append(detailSection(
+    "L3 补丁候选 / Patch candidate",
+    "成功产物仅经过静态校验（static_validated），生成代码的测试状态为未验证（unverified）。未应用到原仓库。请核对审阅说明、补丁差异、哈希清单和候选 ZIP；本地交付确认仅确认候选成果。",
+  ));
   if (task.dependencies?.length)
     body.append(
       detailSection("前置任务 / Dependencies", task.dependencies.join("\n")),
@@ -687,6 +703,18 @@ function showTask(task) {
     );
   }
   const actions = el("div", "dialog-actions");
+  if (task.kind === "development.snapshot" && task.status === "succeeded" && snapshot.capabilities.some(c => c.name === "development.propose" && c.available)) {
+    actions.append(button("基于此快照生成补丁候选 →", "primary", () => {
+      $("detail-dialog").close();
+      openCreate();
+      createSnapshot = { id: task.id, title: task.title, input: { repository_id: task.input?.repository_id }, kind: task.kind, status: task.status };
+      createDependencies = [task.id];
+      $("task-kind").value = "development.propose";
+      $("task-title").value = "补丁候选：" + task.title;
+      $("task-input").value = JSON.stringify({ repository_id: task.input?.repository_id, goal: "" }, null, 2);
+      kindChanged();
+    }));
+  }
   if (
     task.status === "succeeded" &&
     task.result?.artifacts?.length &&
@@ -703,7 +731,7 @@ function showTask(task) {
         createDependencies = [task.id];
         $("task-input").value = JSON.stringify(
           {
-            artifact: task.result.artifacts[0],
+            ...(task.kind === "development.propose" ? { artifacts: task.result.artifacts } : { artifact: task.result.artifacts[0] }),
             note: task.result.summary || task.title,
           },
           null,
@@ -882,6 +910,15 @@ async function loadHistory() {
     notice(error.message);
   }
 }
+function artifactDownloadName(artifact) {
+  const extensions = new Map([
+    ["application/zip", ".zip"], ["application/json", ".json"],
+    ["text/x-diff", ".patch"], ["text/markdown", ".md"], ["text/plain", ".txt"],
+  ]);
+  const stem = /^[a-f0-9]{64}$/.test(artifact.sha256 || "") ? artifact.sha256 : String(artifact.path || "artifact").split("/").pop()
+    .replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]/g, "_") || "artifact";
+  return stem + (extensions.get(artifact.media_type) || ".txt");
+}
 async function download(task, index, artifact) {
   const generation = sessionGeneration;
   try {
@@ -893,7 +930,7 @@ async function download(task, index, artifact) {
     const url = URL.createObjectURL(blob);
     const link = el("a");
     link.href = url;
-    link.download = artifact.path.split("/").pop() || "artifact";
+    link.download = artifactDownloadName(artifact);
     document.body.append(link);
     link.click();
     link.remove();
@@ -901,6 +938,11 @@ async function download(task, index, artifact) {
   } catch (error) {
     notice(error.message);
   }
+}
+function developmentSnapshots() {
+  const sources = snapshot.tasks.filter(t => t.kind === "development.snapshot" && t.status === "succeeded");
+  if (createSnapshot && !sources.some(t => t.id === createSnapshot.id)) sources.push(createSnapshot);
+  return sources;
 }
 function kindChanged() {
   const kind = $("task-kind").value;
@@ -921,6 +963,19 @@ function kindChanged() {
       null,
       2,
     );
+  if (input.value.trim() === "{}" && kind.startsWith("development."))
+    input.value = JSON.stringify(kind === "development.propose" ? { repository_id: "<configured-repository-id>", goal: "" } : { repository_id: "<configured-repository-id>" }, null, 2);
+  $("development-source-field").hidden = kind !== "development.propose";
+  const sources = $("development-source");
+  sources.replaceChildren();
+  const placeholder = el("option", "", "选择同仓库的已完成快照"); placeholder.value = ""; sources.append(placeholder);
+  if (kind === "development.propose") {
+    for (const task of developmentSnapshots()) {
+      const option = el("option", "", `${task.title} · ${task.input?.repository_id || "—"}`);
+      option.value = task.id; sources.append(option);
+    }
+    sources.value = createDependencies[0] || "";
+  }
   $("task-text").hidden = !isText;
   document.querySelector("label[for=task-text]").hidden = !isText;
   $("create-form").querySelector("details").open = !isText;
@@ -929,6 +984,9 @@ function kindChanged() {
 }
 function openCreate() {
   createDependencies = [];
+  createSnapshot = null;
+  $("create-form").reset();
+  $("task-input").value = "{}";
   if (!token) {
     $("token").focus();
     notice("先输入本机令牌连接控制台。");
@@ -949,6 +1007,15 @@ function openCreate() {
   kindChanged();
   $("create-dialog").showModal();
 }
+$("development-source").addEventListener("change", () => {
+  const source = developmentSnapshots().find(t => t.id === $("development-source").value);
+  createDependencies = source ? [source.id] : [];
+  if (source) {
+    let input = {};
+    try { input = JSON.parse($("task-input").value); } catch {}
+    $("task-input").value = JSON.stringify({ repository_id: source.input.repository_id, goal: typeof input?.goal === "string" ? input.goal : "" }, null, 2);
+  }
+});
 $("task-kind").addEventListener("change", () => {
   $("task-input").value = "{}";
   createDependencies = [];
@@ -990,6 +1057,14 @@ $("create-form").addEventListener("submit", async (event) => {
   if (textKinds.has($("task-kind").value)) {
     if ($("task-text").value.trim()) input.text = $("task-text").value.trim();
     if (!input.title) input.title = $("task-title").value.trim();
+  }
+  if ($("task-kind").value === "development.propose") {
+    const source = developmentSnapshots().find(t => t.id === $("development-source").value);
+    if (!source || source.input?.repository_id !== input.repository_id) {
+      notice("请选择与 repository_id 一致的已完成源码快照。");
+      return;
+    }
+    createDependencies = [source.id];
   }
   const submit = event.submitter;
   submit.disabled = true;

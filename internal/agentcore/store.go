@@ -139,6 +139,9 @@ func Open(path string, opts Options) (*Store, error) {
 			return fail(e)
 		}
 	}
+	if e = ensureDevelopmentDeliveries(ctx, tx); e != nil {
+		return fail(e)
+	}
 	if _, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_policy(digest,body,created_at) VALUES(?,?,?)`, hash(caps), encode(caps), opts.Now().UTC().Format(time.RFC3339Nano)); e != nil {
 		return fail(e)
 	}
@@ -417,6 +420,34 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				if !current && !outcomeUnknown(*t) {
 					if e = cancelTask(ctx, tx, t, now, "context_changed"); e != nil {
 						return e
+					}
+				}
+			}
+			// Pending consent must be reviewable after a configuration upgrade.
+			// Replacing it is bookkeeping, so it precedes the execution budget.
+			// Other states and relaxed/unavailable policies never reopen here.
+			if t.Status == "waiting_approval" {
+				c, exists := s.capabilities[t.Kind]
+				c = effectiveCapability(c, taskRequiresApproval(*t))
+				if exists && c.Available && approvalRequired(c) {
+					a, approvalErr := readApproval(ctx, tx, t.ApprovalID)
+					if approvalErr != nil {
+						return approvalErr
+					}
+					if a.Status == "pending" && a.PolicyDigest != hash(c) {
+						t.Risk = c.Risk
+						if t.Level > c.MaxLevel {
+							t.Level = c.MaxLevel
+						}
+						if t.Level > 4 {
+							t.Level = 4
+						}
+						if e = s.makeApproval(ctx, tx, t, now); e != nil {
+							return e
+						}
+						if e = save(ctx, tx, t, now, "approval_policy_changed", ""); e != nil {
+							return e
+						}
 					}
 				}
 			}

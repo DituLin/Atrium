@@ -184,3 +184,26 @@ func TestDependencyApprovalAppearsOnlyWithCompletedEvidence(t *testing.T) {
 	require.Contains(t, string(payload["dependencies"]), "Synthetic evidence ready")
 	require.Contains(t, string(payload["dependencies"]), "result_sha256")
 }
+
+func TestBinaryArtifactDownloadUsesSafeTypeExtension(t *testing.T) {
+	for _, tc := range []struct{ media, extension string }{{"application/zip", ".zip"}, {"text/html", ".txt"}} {
+		t.Run(tc.media, func(t *testing.T) {
+			s, h, dir := fixture(t)
+			task := enqueue(t, s, "read", "binary-artifact")
+			content := []byte{'P', 'K', 3, 4, 0, 255}
+			sum := sha256.Sum256(content)
+			hash := hex.EncodeToString(sum[:])
+			name := hash + ".txt"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), content, 0600))
+			active, err := s.Claim(context.Background(), "test", time.Minute)
+			require.NoError(t, err)
+			require.NoError(t, s.Complete(context.Background(), task.ID, active.LeaseToken, agentcore.Result{Summary: "Binary candidate", Artifacts: []agentcore.Artifact{{Path: name, SHA256: hash, Bytes: int64(len(content)), MediaType: tc.media}}}))
+			response := request(h, "GET", "/api/tasks/"+task.ID+"/artifacts/0", "", testToken, "")
+			require.Equal(t, 200, response.Code)
+			require.Equal(t, content, response.Body.Bytes())
+			require.Equal(t, "application/octet-stream", response.Header().Get("Content-Type"))
+			require.Contains(t, response.Header().Get("Content-Disposition"), "filename="+hash+tc.extension)
+			require.FileExists(t, filepath.Join(dir, name), "storage identity remains unchanged")
+		})
+	}
+}

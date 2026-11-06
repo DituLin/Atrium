@@ -265,6 +265,9 @@ func (e *Engine) plan(ctx context.Context, task agentcore.Task) (agentcore.Resul
 }
 
 func retryableToolError(err error) bool {
+	if strings.HasPrefix(err.Error(), "development_") {
+		return false
+	}
 	switch err.Error() {
 	case "invalid_digest_context", "storage_budget_exceeded", "unsafe_state_symlink", "invalid_digest_input", "invalid_repo_input", "invalid_draft_input", "invalid_plan_input", "invalid_delivery", "invalid_snapshot_input", "unsupported_tool", "model_adapter_unconfigured", "model_environment_requires_private_file", "model_environment_unavailable", "invalid_model_environment", "model_environment_key_not_allowed", "model_result_invalid", "invalid_plan_size", "invalid_plan_step", "plan_tool_not_allowed", "plan_requires_topological_order", "adapter_model_unavailable", "adapter_invalid_config", "adapter_safety_unavailable", "model_policy_changed_restart_required", "adapter_invalid_request", "adapter_invalid_result", "invalid tool input", "tool access denied", "unsupported or invalid document":
 		return false
@@ -273,6 +276,9 @@ func retryableToolError(err error) bool {
 }
 
 func (e *Engine) prepareInput(ctx context.Context, task agentcore.Task) (json.RawMessage, error) {
+	if task.Kind == "development.propose" {
+		return e.prepareDevelopmentInput(ctx, task)
+	}
 	if task.Kind != "document.draft" || len(task.Dependencies) == 0 {
 		return task.Input, nil
 	}
@@ -309,6 +315,9 @@ func (e *Engine) prepareInput(ctx context.Context, task agentcore.Task) (json.Ra
 }
 
 func safeToolCode(err error) string {
+	if strings.HasPrefix(err.Error(), "development_") {
+		return "development_validation_failed"
+	}
 	switch code := err.Error(); code {
 	case "invalid_digest_context", "storage_budget_exceeded", "unsafe_state_symlink", "invalid_digest_input", "invalid_repo_input", "invalid_draft_input", "invalid_plan_input", "invalid_delivery", "invalid_snapshot_input", "unsupported_tool", "model_adapter_unconfigured", "model_environment_requires_private_file", "model_environment_unavailable", "invalid_model_environment", "model_environment_key_not_allowed", "model_result_invalid", "invalid_plan_size", "invalid_plan_step", "plan_tool_not_allowed", "plan_requires_topological_order", "adapter_model_unavailable", "adapter_model_failed", "adapter_invalid_config", "adapter_safety_unavailable", "adapter_safety_blocked", "adapter_timeout", "adapter_invalid_request", "adapter_invalid_result", "model_policy_changed_restart_required", "tool_timeout_or_cancelled", "tool_output_limit", "tool_process_failed", "mcp_status_failed", "mcp_config_unavailable", "mcp_server_unavailable", "mcp_connect_failed", "mcp_result_invalid", "artifact_integrity_failure", "browser_unconfigured", "browser_result_invalid":
 		return code
