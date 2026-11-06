@@ -1,6 +1,7 @@
 package agentcore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,10 +12,15 @@ import (
 	"unicode/utf8"
 )
 
-// ContextEvidence is literal source text and its one-based source line.
+// ContextEvidence is either literal source text with a one-based line, or a
+// structured value with its tool and RFC 6901 pointer. Never invent text lines.
 type ContextEvidence struct {
-	Line int    `json:"line"`
-	Text string `json:"text"`
+	Type    string          `json:"type,omitempty"`
+	Line    int             `json:"line,omitempty"`
+	Text    string          `json:"text,omitempty"`
+	Tool    string          `json:"tool,omitempty"`
+	Pointer string          `json:"pointer,omitempty"`
+	Value   json.RawMessage `json:"value,omitempty"`
 }
 
 // ContextObservation contains only explicitly supplied facts and statements.
@@ -45,6 +51,7 @@ type ContextItem struct {
 func migrateContext(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `
  CREATE TABLE IF NOT EXISTS agent_context_sources(source TEXT PRIMARY KEY,revision TEXT NOT NULL,digest TEXT NOT NULL,active INTEGER NOT NULL,generation INTEGER NOT NULL,first_seen TEXT NOT NULL,last_seen TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS agent_context_metadata(source TEXT PRIMARY KEY REFERENCES agent_context_sources(source),body TEXT NOT NULL CHECK(json_valid(body)));
  CREATE INDEX IF NOT EXISTS agent_context_sources_active ON agent_context_sources(active,source);
  CREATE TABLE IF NOT EXISTS agent_context_items(id TEXT PRIMARY KEY,source TEXT NOT NULL REFERENCES agent_context_sources(source),item_key TEXT NOT NULL,present INTEGER NOT NULL,rank INTEGER NOT NULL,priority INTEGER NOT NULL,updated_at TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),UNIQUE(source,item_key));
  CREATE INDEX IF NOT EXISTS agent_context_rank ON agent_context_items(rank,priority DESC,updated_at DESC,id);
@@ -90,7 +97,7 @@ func validateObservation(item ContextObservation) error {
 		}
 	}
 	for _, e := range item.Evidence {
-		if e.Line < 1 || e.Line > 1000000 || !contextText(e.Text, 4096) {
+		if !validContextEvidence(e) {
 			return ErrInvalid
 		}
 	}
@@ -156,7 +163,10 @@ func markMissingContext(ctx context.Context, tx *sql.Tx, source string, present 
 // ObserveContext atomically replaces a source's latest explicit observations.
 // Replay returns false but refreshes last_seen; the same current revision with
 // different content is rejected. Omitted statements retain their last evidence.
-func (s *Store) ObserveContext(ctx context.Context, source, revision string, observations []ContextObservation) (changed bool, err error) {
+func (s *Store) ObserveContext(ctx context.Context, source, revision string, observations []ContextObservation) (bool, error) {
+	return s.observeContext(ctx, source, revision, observations, nil)
+}
+func (s *Store) observeContext(ctx context.Context, source, revision string, observations []ContextObservation, metadata *ContextSourceMetadata) (changed bool, err error) {
 	if !contextText(source, 128) || !contextText(revision, 128) || len(observations) > 200 {
 		return false, ErrInvalid
 	}
@@ -174,7 +184,27 @@ func (s *Store) ObserveContext(ctx context.Context, source, revision string, obs
 	if e != nil || len(raw) > 256<<10 {
 		return false, ErrInvalid
 	}
-	digest := hash(items)
+	identity := items
+	if metadata != nil {
+		identity = make([]ContextObservation, len(items))
+		copy(identity, items)
+		for i := range identity {
+			identity[i].Evidence = append([]ContextEvidence(nil), items[i].Evidence...)
+			for j := range identity[i].Evidence {
+				if identity[i].Evidence[j].Type == "json" {
+					identity[i].Evidence[j].Pointer = ""
+					var value any
+					decoder := json.NewDecoder(bytes.NewReader(identity[i].Evidence[j].Value))
+					decoder.UseNumber()
+					if decoder.Decode(&value) != nil {
+						return false, ErrInvalid
+					}
+					identity[i].Evidence[j].Value, _ = json.Marshal(value)
+				}
+			}
+		}
+	}
+	digest := hash(identity)
 	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
 		var oldRevision, oldDigest string
 		var active int
@@ -195,15 +225,47 @@ func (s *Store) ObserveContext(ctx context.Context, source, revision string, obs
 				return ErrConflict
 			}
 		}
+		oldMetadata, e := readContextMetadata(ctx, tx, source)
+		if e != nil {
+			return e
+		}
+		metadataCompatible := (oldMetadata == nil) == (metadata == nil)
+		if oldMetadata != nil && metadata != nil {
+			metadataCompatible = oldMetadata.current(now) == metadata.current(now) && oldMetadata.Availability == metadata.Availability && oldMetadata.Tool == metadata.Tool && oldMetadata.CoverageComplete == metadata.CoverageComplete && oldMetadata.HasMore == metadata.HasMore && oldMetadata.CoverageReason == metadata.CoverageReason && oldMetadata.IndexStatus == metadata.IndexStatus
+		}
 		stamp := now.Format(time.RFC3339Nano)
-		if exists && active == 1 && oldRevision == revision {
+		if exists && active == 1 && oldRevision == revision && metadataCompatible {
+			if e = putContextMetadata(ctx, tx, source, metadata); e != nil {
+				return e
+			}
 			if _, e = tx.ExecContext(ctx, `UPDATE agent_context_sources SET last_seen=? WHERE source=?`, stamp, source); e != nil {
 				return e
+			}
+			if metadata != nil {
+				for _, observation := range items {
+					old, e := readContext(ctx, tx, `SELECT body FROM agent_context_items WHERE source=? AND item_key=?`, source, observation.Key)
+					if e != nil {
+						return e
+					}
+					if len(old) != 1 {
+						return ErrConflict
+					}
+					item := old[0]
+					item.ContextObservation = observation
+					item.LastSeen = now
+					if e = putContext(ctx, tx, item); e != nil {
+						return e
+					}
+				}
+				return nil
 			}
 			_, e = tx.ExecContext(ctx, `UPDATE agent_context_items SET body=json_set(body,'$.last_seen',?) WHERE source=? AND present=1`, stamp, source)
 			return e
 		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO agent_context_sources(source,revision,digest,active,generation,first_seen,last_seen) VALUES(?,?,?,1,1,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,digest=excluded.digest,active=1,generation=agent_context_sources.generation+1,last_seen=excluded.last_seen`, source, revision, digest, stamp, stamp); e != nil {
+			return e
+		}
+		if e = putContextMetadata(ctx, tx, source, metadata); e != nil {
 			return e
 		}
 		if e = markMissingContext(ctx, tx, source, seen, now); e != nil {
@@ -345,4 +407,28 @@ func (s *Store) SuspendContextSource(ctx context.Context, source string) error {
 		_, err = tx.ExecContext(ctx, `INSERT INTO agent_events(body) VALUES(?)`, encode(Event{ID: newID(), Kind: "context_source_suspended", At: now, Detail: source}))
 		return err
 	})
+}
+
+func validContextEvidence(e ContextEvidence) bool {
+	if e.Type == "" || e.Type == "text" {
+		return e.Line >= 1 && e.Line <= 1000000 && contextText(e.Text, 4096) && e.Tool == "" && e.Pointer == "" && len(e.Value) == 0
+	}
+	if e.Type != "json" || e.Line != 0 || e.Text != "" || !contextText(e.Tool, 128) || len(e.Value) > 4096 || !json.Valid(e.Value) || !utf8.Valid(e.Value) {
+		return false
+	}
+	if e.Pointer == "" {
+		return true
+	}
+	if !contextText(e.Pointer, 1024) || !strings.HasPrefix(e.Pointer, "/") {
+		return false
+	}
+	for i := 0; i < len(e.Pointer); i++ {
+		if e.Pointer[i] == '~' {
+			if i+1 >= len(e.Pointer) || (e.Pointer[i+1] != '0' && e.Pointer[i+1] != '1') {
+				return false
+			}
+			i++
+		}
+	}
+	return true
 }

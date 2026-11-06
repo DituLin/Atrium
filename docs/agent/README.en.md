@@ -39,7 +39,7 @@ With `model_plans` enabled, file context can produce up to eight topologically o
 
 A separate personal-context ledger records explicitly stated goals, preferences, facts and actions, with source lines, first/last observation timestamps and explained priorities. Removal, unreadability and explicit completion remain distinct. Database transactions prevent outdated plans and their unstarted children from running after source changes. Startup revalidates sources before starting workers. See [explicit personal context](context.en.md) for syntax and limits. By default only extracted open actions or explicit goals trigger plans. Set `plan_unstructured: true` on a selected source to request interpretation of ordinary text; model sharing still requires Outbox consent.
 
-L1–L5 represents the task's degree of independent completion, capped by capability policy. L5 never authorizes sensitive effects. External or sensitive capabilities enter Outbox, with approval bound to exact parameters, policy and expiry. Sources, model text and web pages cannot approve themselves.
+Task levels describe the host tool’s delivery scope. A separate advancement assessment explains whether work can run automatically, must wait or needs human involvement: built-in collection defaults to L1, planning to L2, drafts and patch candidates to L3, and local human-reviewed delivery to L4. No built-in tool currently defaults to L5. Levels are neither completed acceptance nor permission for sensitive effects. See [task assessment](task-assessment.en.md) for categories, current wait reasons, historical compatibility and verification gaps. External or sensitive capabilities enter Outbox, with approval bound to exact parameters, policy and expiry. Sources, model text and web pages cannot approve themselves.
 
 ## Tools and models
 
@@ -93,4 +93,4 @@ The end-to-end script uses synthetic data, real processes and HTTP to check disc
 
 See the [browser guide](browser.en.md) for configuration and network limits. If a proxy supplies synthetic DNS answers, `research_ips` may contain operator-verified public addresses only; HTTPS hostname verification remains enabled. Update configuration and restart when a pin expires instead of allowing private networks.
 
-Related: [acceptance record](acceptance.en.md), [fixed-commit releases](../../deploy/agent/release.en.md), [ecosystem research](../research/2026-11-06-agent-ecosystem.en.md), [local capabilities](capabilities.en.md), [implementation plan](../plans/2026-11-06-atrium-agent.md).
+Related: [task assessment](task-assessment.en.md), [structured Atrium context](atrium-context.en.md), [isolated development environment](isolated-runner.en.md), [acceptance record](acceptance.en.md), [fixed-commit releases](../../deploy/agent/release.en.md), [ecosystem research](../research/2026-11-06-agent-ecosystem.en.md), [local capabilities](capabilities.en.md), [implementation plan](../plans/2026-11-06-atrium-agent.md).

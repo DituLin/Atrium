@@ -50,12 +50,3 @@ func TestDeliveryReconciliationIsIdempotent(t *testing.T) {
 		t.Fatal("notification missing")
 	}
 }
-func TestStableContextIgnoresObservationClocks(t *testing.T) {
-	a := map[string]any{"query_ref": "random1", "next_cursor": "cursor1", "observed_at": "first", "data": map[string]any{"title": "same", "last_check_at": "first"}}
-	b := map[string]any{"query_ref": "random2", "next_cursor": "cursor2", "observed_at": "second", "data": map[string]any{"title": "same", "last_check_at": "second"}}
-	x, _ := json.Marshal(stableContext(a))
-	y, _ := json.Marshal(stableContext(b))
-	if string(x) != string(y) {
-		t.Fatalf("volatile identity %s %s", x, y)
-	}
-}

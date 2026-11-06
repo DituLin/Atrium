@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "platform": "darwin-arm64",
+  "colima": {"version":"0.10.3","url":"https://github.com/abiosoft/colima/releases/download/v0.10.3/colima-Darwin-arm64","sha256":"980ad8bf61a4ca370243f4cb41401a61276dcd2c2502bee7b9b86f9250169f34","provenance":"upstream GitHub release asset digest","license":"MIT"},
+  "lima": {"version":"2.2.1","url":"https://github.com/lima-vm/lima/releases/download/v2.2.1/lima-2.2.1-Darwin-arm64.tar.gz","sha256":"9e9eacce88f37e185c346bad73aa6136f738d8cdf8c3bb23cd42b071824bc66e","provenance":"upstream GitHub release asset digest and SHA256SUMS","license":"Apache-2.0"},
+  "docker": {"version":"29.9.3","url":"https://download.docker.com/mac/static/stable/aarch64/docker-29.9.3.tgz","sha256":"79145e169bca0b9571d02de8e1cd311a36e0e8fdb4599b6661a87b1bb3afbe13","provenance":"first official HTTPS download SHA256; no independent upstream checksum/signature found","license":"Apache-2.0"},
+  "vm_image": {"url":"https://github.com/abiosoft/colima-core/releases/download/v0.10.4/ubuntu-24.04-minimal-cloudimg-arm64-docker.raw.gz","sha512":"32242674b046b5057e60c4aba334b51e3665f05412cda89ed081cc2de153ae5c41f6b105b5c442cbe48d78e2cc21e9ba1950e406b6fb4fc2fd1dd2259240abbd","provenance":"Colima v0.10.3 embedded/images/images.txt","license":"Ubuntu distribution; individual package licenses"},
+  "go_image": {"tag":"golang:1.26.10-bookworm","reference":"golang@sha256:5c5b7d43686601ddc56ef2551dcc3cb64d2f7c32d1235e5ea516df199e35fc63","index_digest":"sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c492c15503d7c267da473","platform":"linux/arm64","source":"https://github.com/docker-library/golang/tree/650cf2f338d22da87df8c773cfc88afa26699502/1.26/bookworm","license":"Go BSD-3-Clause; Debian distribution individual package licenses"}
+}

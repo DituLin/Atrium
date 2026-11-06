@@ -225,78 +225,65 @@ func runBounded(ctx context.Context, command string, args []string, dir string, 
 }
 
 func (t *Tools) AtriumSnapshot(ctx context.Context) (json.RawMessage, error) {
+	input, err := t.readAtrium(ctx)
+	if err != nil {
+		return nil, err
+	}
+	projection, err := agentcontext.MapAtrium(input, agentcontext.AtriumOptions{Now: time.Now().UTC(), MaxAge: atriumContextMaxAge, MaxFutureSkew: 30 * time.Second, BasePriority: 30})
+	if err != nil {
+		return nil, errors.New("mcp_result_invalid")
+	}
+	return json.Marshal(projection)
+}
+func (t *Tools) readAtrium(ctx context.Context) (agentcontext.AtriumInput, error) {
+	input := agentcontext.AtriumInput{SourceID: "atrium"}
 	cfg, err := homemcp.LoadConfig(t.Config.MCPConfig)
 	if err != nil {
-		return nil, errors.New("mcp_config_unavailable")
+		return input, errors.New("mcp_config_unavailable")
 	}
 	server, err := homemcp.NewServer(cfg)
 	if err != nil {
-		return nil, errors.New("mcp_server_unavailable")
+		return input, errors.New("mcp_server_unavailable")
 	}
 	a, b := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, a, nil)
 	if err != nil {
-		return nil, errors.New("mcp_connect_failed")
+		return input, errors.New("mcp_connect_failed")
 	}
 	defer ss.Close()
 	client, err := mcp.NewClient(&mcp.Implementation{Name: "atrium-agent", Version: "1"}, nil).Connect(ctx, b, nil)
 	if err != nil {
-		return nil, errors.New("mcp_connect_failed")
+		return input, errors.New("mcp_connect_failed")
 	}
 	defer client.Close()
-	combined := map[string]any{}
+	total := 0
 	for _, name := range []string{"home_get_status", "home_list_family_members", "home_search_archives"} {
 		args := map[string]any{}
 		if name == "home_search_archives" {
 			args["limit"] = 10
 		}
 		result, callErr := client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-		if callErr != nil || result.IsError {
-			combined[name] = map[string]string{"availability": "unavailable"}
-			continue
-		}
-		values := []any{}
-		for _, c := range result.Content {
-			if text, ok := c.(*mcp.TextContent); ok {
-				var value any
-				if json.Unmarshal([]byte(text.Text), &value) == nil {
-					values = append(values, stableContext(value))
-				}
+		observation := agentcontext.AtriumToolResult{Tool: name, ReceivedAt: time.Now().UTC()}
+		if callErr != nil || result == nil {
+			observation.ErrorCode = "tool_unavailable"
+		} else {
+			raw, marshalErr := json.Marshal(result.StructuredContent)
+			if marshalErr != nil || len(raw) > 32768 || string(raw) == "null" {
+				observation.ErrorCode = "invalid_response"
+			} else {
+				observation.Structured = raw
+				total += len(raw)
 			}
 		}
-		combined[name] = values
+		if total > 65536 {
+			return input, errors.New("mcp_result_limit")
+		}
+		input.Results = append(input.Results, observation)
 	}
-	if v, ok := combined["home_get_status"].(map[string]string); ok && v["availability"] == "unavailable" {
-		return nil, errors.New("mcp_status_failed")
-	}
-	encoded, err := json.Marshal(combined)
-	if err != nil || len(encoded) > 65536 {
-		return nil, errors.New("mcp_result_invalid")
-	}
-	return encoded, nil
+	return input, nil
 }
 
 func sourceSpec(s Source, content string) agentcore.TaskSpec {
 	input, _ := json.Marshal(TextInput{Title: s.Name, Text: content})
 	return agentcore.TaskSpec{Kind: "context.digest", Title: "Review " + s.Name, Input: input, SourceKey: fmt.Sprintf("source-v2:%s:%s", s.Name, digest(fmt.Sprintf("%d:%s", s.Priority, content))), Priority: s.Priority, Category: "context"}
-}
-
-// Remove transport observation clocks from change identity, while preserving facts/dates.
-func stableContext(value any) any {
-	switch v := value.(type) {
-	case map[string]any:
-		for k, item := range v {
-			switch k {
-			case "query_ref", "next_cursor", "observed_at", "last_check_at", "last_seen_at", "last_success_at", "last_scan_at":
-				delete(v, k)
-			default:
-				v[k] = stableContext(item)
-			}
-		}
-	case []any:
-		for i, item := range v {
-			v[i] = stableContext(item)
-		}
-	}
-	return value
 }

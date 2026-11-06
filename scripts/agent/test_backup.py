@@ -295,6 +295,13 @@ class BackupTests(unittest.TestCase):
         else:
             self.fail('synthetic daemon did not persist an observation')
         original_instance = observed_before['latest']['instance_id']
+        # Seed an inactive, explicitly synthetic structured-source metadata row.
+        # The live runtime leaves retired history intact; this exercises backup
+        # preservation without authorizing or reading a real Core connection.
+        with sqlite3.connect(source / 'agent.db') as seed:
+            stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            seed.execute('INSERT INTO agent_context_sources VALUES(?,?,?,?,?,?,?)', ('synthetic-structured-history','synthetic-revision','synthetic-digest',0,1,stamp,stamp))
+            seed.execute('INSERT INTO agent_context_metadata VALUES(?,?)', ('synthetic-structured-history',json.dumps({'tool':'home_get_status','availability':'unavailable','reason':'permission_denied','received_at':stamp,'coverage_complete':False,'has_more':False})))
         packaged = self.root / 'real-backup'
         manifest = self.tool.backup_state(source, packaged)
         self.assertGreaterEqual(manifest['database']['runs'], 1)
@@ -308,7 +315,7 @@ class BackupTests(unittest.TestCase):
         snapshot_db = sqlite3.connect(packaged / 'agent.db')
         restored_db = sqlite3.connect(restored / 'agent.db')
         try:
-            for table in ('agent_context_sources', 'agent_context_items', 'agent_observations', 'agent_observation_retention', 'agent_runs'):
+            for table in ('agent_context_sources', 'agent_context_items', 'agent_context_metadata', 'agent_observations', 'agent_observation_retention', 'agent_runs'):
                 saved = snapshot_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
                 self.assertTrue(saved)
                 self.assertEqual(restored_db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), saved)

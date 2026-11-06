@@ -83,6 +83,10 @@ const fs = require("node:fs");
       if (contextPresentation === "truncated") {
         data.context_count = 506;
         data.context_truncated = true;
+      } else if (contextPresentation === "structured") {
+        data.context=[{id:"synthetic-json-context",source:"atrium:family.members",key:"demo",text:"Synthetic JSON fact",kind:"fact",state:"observed",present:true,priority:30,reasons:[],evidence:[{type:"json",tool:"home_list_family_members",pointer:"/data/members/0/name",value:"<img src=x onerror=alert(1)>"}]}];
+        data.context_count=1; data.context_truncated=false;
+        data.context_sources=[{source:"atrium:family.members",active:true,generation:1,availability:"available",metadata:{tool:"home_list_family_members",fresh_until:"2000-01-01T00:00:00Z",coverage_complete:false,has_more:true}}];
       } else {
         data.context = [];
         data.context_count = 0;
@@ -97,6 +101,12 @@ const fs = require("node:fs");
     contextPresentation = "empty";
     await refreshPage();
     if (!(await page.locator("#content").innerText()).includes("这不代表没有待办")) throw Error("empty context implies no tasks");
+    contextPresentation = "structured";
+    await refreshPage();
+    await page.locator(".context-card summary").click();
+    const structuredText=await page.locator("#content").innerText();
+    if(!structuredText.includes("已过期") || !structuredText.includes("来源当前不可用") || !structuredText.includes("JSON pointer /data/members/0/name") || !structuredText.includes("存在后续页")) throw Error("structured source freshness or evidence missing");
+    if(await page.locator("#content img").count()) throw Error("JSON evidence interpreted as HTML");
     await page.unroute("**/api/snapshot");
     await refreshPage();
     await page.locator("[data-view=overview]").click();
@@ -127,6 +137,19 @@ const fs = require("node:fs");
     .filter({ hasText: "准备下周家庭日程" })
     .click();
   await page.getByRole("button", { name: /^↓ 下载/ }).waitFor({ state: "visible" });
+  await page.locator(".task-assessment").getByText(/本项执行已结束/).waitFor();
+  const assessmentText=await page.locator(".task-assessment").innerText();
+  if (!assessmentText.includes("L1") || !assessmentText.includes("尚未执行提取出的待办") || !assessmentText.includes("历史登记 L1")) throw Error("task contract confused with autonomous goal completion");
+  // Presentation failure must replace a previous assessment, not reuse it.
+  await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
+  await page.route("**/api/tasks/*/assessment", route => route.fulfill({status:503,contentType:"application/json",body:'{"error":"internal_error"}'}));
+  await page.locator(".task-row").filter({hasText:"准备下周家庭日程"}).click();
+  await page.locator(".task-assessment").getByText(/无法获取当前判断/).waitFor();
+  if ((await page.locator(".task-assessment").innerText()).includes("本项执行已结束")) throw Error("stale assessment survived failed refresh");
+  await page.unroute("**/api/tasks/*/assessment");
+  await page.locator('#detail-dialog [data-close="detail-dialog"]').click();
+  await page.locator(".task-row").filter({hasText:"准备下周家庭日程"}).click();
+  await page.locator(".task-assessment").getByText(/本项执行已结束/).waitFor();
   const downloadReady = page.waitForEvent("download");
   await page.getByRole("button", { name: /^↓ 下载/ }).click();
   const download = await downloadReady;

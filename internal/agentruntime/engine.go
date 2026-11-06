@@ -17,10 +17,14 @@ import (
 
 // Engine orchestrates fixed capabilities; it never grants permissions from model output.
 type Engine struct {
-	Store  *agentcore.Store
-	Tools  *Tools
-	Logger *slog.Logger
-	Now    func() time.Time
+	// Perception publishes a coherent admission boundary across its individual
+	// source transactions. Running work retains its original approved evidence.
+	perceptionMu      sync.RWMutex
+	perceptionBlocked bool
+	Store             *agentcore.Store
+	Tools             *Tools
+	Logger            *slog.Logger
+	Now               func() time.Time
 }
 
 func (e *Engine) log(code string) {
@@ -102,7 +106,12 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 	wg.Wait()
 }
-func (e *Engine) Perceive(ctx context.Context) error {
+func (e *Engine) Perceive(ctx context.Context) (returnErr error) {
+	e.perceptionMu.Lock()
+	defer func() {
+		e.perceptionBlocked = errors.Is(returnErr, errPerceptionBarrier)
+		e.perceptionMu.Unlock()
+	}()
 	if err := e.Store.ReconcileLegacyPolicy(ctx); err != nil {
 		return errors.Join(errPerceptionBarrier, err)
 	}
@@ -121,7 +130,7 @@ func (e *Engine) Perceive(ctx context.Context) error {
 		activeSources = append(activeSources, source.Name)
 	}
 	if e.Tools.Config.PerceiveAtrium && e.Tools.Config.MCPConfig != "" {
-		activeSources = append(activeSources, "atrium")
+		activeSources = append(activeSources, atriumContextSources...)
 	}
 	if err := e.retirePlans(ctx, activeSources); err != nil {
 		errs = append(errs, errors.Join(errPerceptionBarrier, err))
@@ -142,13 +151,12 @@ func (e *Engine) Perceive(ctx context.Context) error {
 	if e.Tools.Config.PerceiveAtrium && e.Tools.Config.MCPConfig != "" {
 		// Poll the authorized read-only source, but enqueue only changed observations.
 		readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		raw, err := e.Tools.AtriumSnapshot(readCtx)
+		input, err := e.Tools.readAtrium(readCtx)
 		cancel()
 		if err != nil {
-			errs = append(errs, e.suspendSource(ctx, "atrium", err))
+			errs = append(errs, e.suspendAtrium(ctx, err))
 		} else {
-			content := string(raw)
-			err = e.observeSource(ctx, Source{Name: "atrium", Priority: 30}, content)
+			err = e.observeAtrium(ctx, input)
 			if err != nil {
 				errs = append(errs, err)
 			}
@@ -157,6 +165,18 @@ func (e *Engine) Perceive(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 func (e *Engine) claim(ctx context.Context, worker string) (*agentcore.Task, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// A worker must not wait indefinitely behind a blocked filesystem/MCP
+	// observation, or claim against a partially revalidated source collection.
+	if !e.perceptionMu.TryRLock() {
+		return nil, nil
+	}
+	defer e.perceptionMu.RUnlock()
+	if e.perceptionBlocked {
+		return nil, nil
+	}
 	return e.Store.Claim(ctx, worker, 30*time.Second)
 }
 func (e *Engine) Tick(ctx context.Context, worker string) (bool, error) {

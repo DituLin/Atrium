@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "synthetic_only": true,
+  "image": "golang@sha256:5c5b7d43686601ddc56ef2551dcc3cb64d2f7c32d1235e5ea516df199e35fc63",
+  "results": [
+    {
+      "name": "isolation",
+      "passed": true,
+      "exit_code": 0,
+      "termination": null,
+      "output_sha256": "bf3d9fa00b6c549cf629dcb38528b02fff423c3d8f034c9c2f24183c8dfb2925",
+      "output_bytes": 61,
+      "oom_killed": false
+    },
+    {
+      "name": "tmpfs_bound",
+      "passed": true,
+      "exit_code": 0,
+      "termination": null,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "output_bytes": 0,
+      "oom_killed": false
+    },
+    {
+      "name": "memory_oom",
+      "passed": true,
+      "exit_code": 1,
+      "termination": null,
+      "output_sha256": "fdb9687a696049222d1e198909220e60909ccb6f7c745129aca22ff9d22b0f0d",
+      "output_bytes": 15,
+      "oom_killed": true
+    },
+    {
+      "name": "offline_missing_dependency",
+      "passed": true,
+      "exit_code": 1,
+      "termination": null,
+      "output_sha256": "e9b86ae92431175ee293662d34aecd24840b8d735a80182d9cb923eb721720bb",
+      "output_bytes": 193,
+      "oom_killed": false
+    },
+    {
+      "name": "baseline_fails",
+      "passed": true,
+      "exit_code": 1,
+      "termination": null,
+      "output_sha256": "bb8f47ebcdc8bff732b526f12533ead29cbb4e5a2b836fcc55d740e43e6baef0",
+      "output_bytes": 88,
+      "oom_killed": false
+    },
+    {
+      "name": "repair_passes",
+      "passed": true,
+      "exit_code": 0,
+      "termination": null,
+      "output_sha256": "a94e9c03e98c71e6bfc5b5345dd92d675283c2487be16010f27f2ba929823763",
+      "output_bytes": 22,
+      "oom_killed": false
+    },
+    {
+      "name": "cancel_descendants",
+      "passed": true,
+      "exit_code": -9,
+      "termination": "timeout",
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "output_bytes": 0,
+      "oom_killed": false
+    },
+    {
+      "name": "output_bound",
+      "passed": true,
+      "exit_code": -9,
+      "termination": "output_limit",
+      "output_sha256": "7bbecece337470905358486cc506bb46eea9cf03a331f99f0df89cdd672c134a",
+      "output_bytes": 65536,
+      "oom_killed": false
+    }
+  ],
+  "note": "Static hand-authored repair; model repair loop is a separate acceptance. Includes actual OOM, PID exhaustion, CPU throttling, tmpfs capacity and cleanup checks; results apply only to this pinned synthetic profile.",
+  "recorded_at": "2026-11-06T18:03:05.583372+00:00",
+  "vm": {
+    "type": "vz",
+    "cpus": 2,
+    "memory_gib": 4,
+    "root_disk_gib": 4,
+    "data_disk_gib": 8,
+    "lima": "2.2.1",
+    "colima": "0.10.3",
+    "docker_cli": "29.9.3",
+    "docker_engine": "29.5.2",
+    "cgroup_version": 2
+  },
+  "unit_tests_passed": 10
+}

@@ -39,7 +39,7 @@ python3 scripts/agent/doctor.py
 
 个人上下文现在保存在独立账本中，记录明确写出的目标、偏好、事实和事项，保留来源行、首次与最近观察时间，以及可解释的优先级。删除、无法读取和明确完成分别处理；来源变化会在数据库事务中阻止旧版本计划及其尚未开始的子任务。启动时先重新检查来源，再启动 worker。详细语法和边界见[显式个人上下文](context.md)。默认只对提取到的未完成事项或明确目标生成计划；需要解释普通正文时，可在该来源上显式设置 `plan_unstructured: true`，模型分享仍需 Outbox 确认。
 
-L1–L5 表示当前任务的自主完成程度，实际等级受到能力上限限制；L5 不代表敏感操作权限。外部或敏感能力必须进入 Outbox，确认绑定准确参数、策略版本和期限。待办来源、模型文字和网页不能批准自己。
+任务等级描述宿主工具的交付范围，当前推进评估另行说明是否可自动执行、需要等待还是需要人工参与：内置资料整理默认 L1，规划 L2，草稿与补丁候选 L3，本地人工确认交付 L4；目前没有默认 L5 的内置工具。等级不是已完成验收或敏感操作权限。具体类别、实时等待原因、历史记录兼容与验证缺口见[任务评估](task-assessment.md)。外部或敏感能力必须进入 Outbox，确认绑定准确参数、策略版本和期限。待办来源、模型文字和网页不能批准自己。
 
 ## 工具与模型
 
@@ -93,4 +93,4 @@ python3 scripts/agent/e2e.py --binary /absolute/path/to/bin/atrium-agent
 
 浏览器配置及网络限制见[浏览器说明](browser.md)，主机出现代理合成 DNS 时，`research_ips` 只允许操作员核实过的公网地址，仍验证 HTTPS 主机名；地址失效应更新配置并重启，不能放开私网访问。
 
-相关材料：[验收记录](acceptance.md)、[固定提交发布](../../deploy/agent/release.md)、[生态调研](../research/2026-11-06-agent-ecosystem.md)、[本机能力发现](capabilities.md)、[实施计划](../plans/2026-11-06-atrium-agent.md)。
+相关材料：[任务判断](task-assessment.md)、[结构化 Atrium 上下文](atrium-context.md)、[隔离研发环境](isolated-runner.md)、[验收记录](acceptance.md)、[固定提交发布](../../deploy/agent/release.md)、[生态调研](../research/2026-11-06-agent-ecosystem.md)、[本机能力发现](capabilities.md)、[实施计划](../plans/2026-11-06-atrium-agent.md)。

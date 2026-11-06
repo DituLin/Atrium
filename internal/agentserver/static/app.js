@@ -1,6 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 let sessionGeneration = 0;
+let detailRequest = 0;
 let createDependencies = [];
 let createSnapshot = null;
 let observability = null, observabilityError = "", observabilityLoading = false, observabilityRequest = 0;
@@ -147,6 +148,7 @@ async function mutate(path, payload) {
 }
 function lock() {
   sessionGeneration++;
+  detailRequest++;
   observability = null;
   observabilityError = "";
   observabilityLoading = false;
@@ -211,6 +213,8 @@ async function refresh() {
       "runs",
       "capabilities",
       "context",
+      "task_profiles",
+      "context_sources",
     ])
       if (!Array.isArray(next[key])) next[key] = [];
     snapshot = next;
@@ -333,7 +337,7 @@ function taskRow(task) {
     meta = el("div", "row-meta");
   meta.append(
     el("span", "", task.kind),
-    el("span", "", "L" + task.level),
+    el("span", "", taskStageLabel(task)),
     el("span", "", time(task.updated_at)),
   );
   main.append(el("div", "row-title", task.title), meta);
@@ -705,6 +709,19 @@ function renderObservability(content) {
   content.append(current.box);
 }
 function renderContext(content, openEvidence) {
+  const sources = panel("来源状态", "OBSERVATION SCOPE & FRESHNESS");
+  sources.box.append(el("p", "context-guidance", "显示最近记录的来源状态；有时效的来源过期后不能推进绑定任务。部分覆盖、无权限与没有记录分别保留。"));
+  for (const source of (snapshot.context_sources || [])) {
+    const row = el("article", "approval context-source"), m = source.metadata;
+    const availability = sourceAvailability(source);
+    row.append(el("h3", "", source.source), el("p", "", `${sourceStateLabels[availability] || availability} · 代次 ${source.generation}`));
+    if (m) row.append(el("p", "context-meta", `工具 ${m.tool} · 观察 ${time(m.observed_at)} · 接收 ${time(m.received_at)} · 时效至 ${time(m.fresh_until)}`),
+      el("p", "context-meta", `覆盖 ${m.coverage_complete ? "当前查询完整" : "不完整或未知"} · ${m.has_more ? "存在后续页" : "未声明后续页"} · ${m.reason || m.coverage_reason || "—"}`));
+    sources.box.append(row);
+  }
+  if (!(snapshot.context_sources || []).length) sources.box.append(empty("暂无来源状态。"));
+  content.append(sources.box);
+
   const box = panel("个人上下文", "CONTEXT · SOURCES & EVIDENCE");
   const items = [...snapshot.context].sort((a, b) => {
     const rank = (item) => item.present === false || item.state === "not_observed" ? 3 :
@@ -726,6 +743,8 @@ function renderContext(content, openEvidence) {
     if (item.state === "conflict") state.classList.add("blocked");
     else if (item.state === "completed") state.classList.add("succeeded");
     head.append(state, el("span", "context-priority", `优先级 ${contextPriority(item)}`));
+    const source = (snapshot.context_sources || []).find(s => s.source === item.source);
+    if (source && ["stale", "inactive", "unavailable", "invalid"].includes(sourceAvailability(source))) head.append(el("span", "badge blocked", "来源当前不可用 · 保留历史证据"));
     card.append(head, el("h3", "context-text", item.text || "（空记录）"));
     const meta = el("div", "context-meta");
     meta.append(el("span", "", "来源：" + (item.source || "未提供")),
@@ -751,7 +770,8 @@ function renderContext(content, openEvidence) {
     details.append(el("summary", "", `查看来源证据与版本 · ${evidence.length} 条`));
     for (const entry of evidence) {
       const row = el("div", "context-evidence-row");
-      row.append(el("span", "section-kicker", Number.isSafeInteger(entry.line) && entry.line > 0 ? `原文第 ${entry.line} 行` : "原文摘录"),
+      if (entry.type === "json") row.append(el("span", "section-kicker", `${entry.tool || "—"} · JSON pointer ${entry.pointer || "/（根）"}`), el("pre", "", JSON.stringify(entry.value, null, 2)));
+      else row.append(el("span", "section-kicker", Number.isSafeInteger(entry.line) && entry.line > 0 ? `原文第 ${entry.line} 行` : "原文摘录"),
         el("pre", "", entry.text || ""));
       details.append(row);
     }
@@ -822,13 +842,14 @@ function detailSection(title, body, isCode = false) {
   return node;
 }
 function showTask(task) {
+  const request = ++detailRequest;
   $("detail-title").textContent = task.title;
   const body = $("detail-body");
   body.replaceChildren();
   const meta = el("div", "detail-meta");
   meta.append(
     badge(task.status),
-    el("span", "", "L" + task.level),
+    el("span", "", taskStageLabel(task)),
     el("span", "", task.kind),
     el("span", "", `尝试 ${task.attempts}/${task.max_attempts}`),
   );
@@ -837,6 +858,10 @@ function showTask(task) {
     detailSection("任务 ID", task.id),
     detailSection("任务输入 / Input", task.input, true),
   );
+  const assessment = el("section", "detail-section task-assessment");
+  assessment.append(el("h3", "", "自主推进判断 / Assessment"), el("p", "", "正在核对当前任务、来源和权限…"));
+  body.append(assessment);
+  loadAssessment(task, assessment, request);
   if (task.kind === "development.propose") body.append(detailSection(
     "L3 补丁候选 / Patch candidate",
     "成功产物仅经过静态校验（static_validated），生成代码的测试状态为未验证（unverified）。未应用到原仓库。请核对审阅说明、补丁差异、哈希清单和候选 ZIP；本地交付确认仅确认候选成果。",
@@ -944,6 +969,7 @@ function showTask(task) {
   if (!$("detail-dialog").open) $("detail-dialog").showModal();
 }
 function showApproval(approval) {
+  detailRequest++;
   const approvalInfo = approvalContext(approval);
   const expired =
     approval.status === "pending" &&
@@ -1104,6 +1130,9 @@ function developmentSnapshots() {
 }
 function kindChanged() {
   const kind = $("task-kind").value;
+  const profile = (snapshot.task_profiles || []).find(p => p.kind === kind);
+  for (const option of $("task-level").options) option.disabled = Number(option.value)>0 && profile && Number(option.value)<profile.default_level;
+  if ($( "task-level").selectedOptions[0]?.disabled) $("task-level").value="0";
   const isText = textKinds.has(kind);
   const input = $("task-input");
   if (
@@ -1248,3 +1277,40 @@ $("create-form").addEventListener("submit", async (event) => {
 setInterval(() => {
   if (!document.hidden) refresh();
 }, 5000);
+
+const sourceStateLabels = {explicit:"明确文本来源（未设置时效）",available:"可用",partial:"部分覆盖",stale:"已过期",unavailable:"不可用",invalid:"响应无效",inactive:"已停用"};
+function sourceAvailability(source) {
+ const value=source.availability, until=source.metadata?.fresh_until;
+ return ["available","partial"].includes(value) && until && new Date(until)<=new Date() ? "stale" : value;
+}
+function taskStageLabel(task) {
+ const p=(snapshot.task_profiles || []).find(p=>p.kind===task.kind);
+ return p ? `L${p.default_level} 能力阶段` : `历史登记 L${task.level}`;
+}
+const advanceLabels={ready:"可自动推进",waiting_dependencies:"等待依赖",waiting_budget:"等待次数预算",waiting_retry:"等待重试时间",needs_approval:"需要人工确认",needs_configuration:"需要配置或范围调整",needs_replan:"需要基于当前来源重新规划",needs_outcome_review:"结果不确定，需要核对",running:"正在执行",finished:"本项执行已结束",stopped:"已停止"};
+const ownerLabels={system:"系统",human:"你",wait:"等待"};
+async function loadAssessment(task,node,request) {
+ const generation=sessionGeneration;
+ try {
+  const response=await api("/api/tasks/"+encodeURIComponent(task.id)+"/assessment");
+  const data=await response.json();
+  if (generation!==sessionGeneration || request!==detailRequest || !node.isConnected) return;
+  const a=data.assessments?.[0];
+  if (!a || a.task_id!==task.id) throw new Error("判断报告不可用。");
+  node.replaceChildren(el("h3","","自主推进判断 / Assessment"),el("p","",`L${a.level} · ${a.category} · ${advanceLabels[a.advance] || a.advance}`),el("p","", descriptions[task.kind] || a.scope || ""));
+  node.append(el("p","context-meta",`判断时间 ${time(a.as_of)} · 任务版本 ${a.task_version} · 历史登记 L${task.level}。等级表示工作范围；执行前仍会重新检查。`));
+  if(a.task_version!==task.version) node.append(el("p","context-warning","任务状态已变化；此判断基于新版本，请刷新任务详情。"));
+  const reasons=el("ul");
+  for(const r of a.reasons || []) reasons.append(el("li","",`${ownerLabels[r.owner] || r.owner}：${assessmentReason(r.code)}${r.related_id ? " · "+r.related_id : ""}`));
+  node.append(reasons);
+  if(a.verification_gaps?.length) node.append(detailSection("尚未证明的结果",a.verification_gaps.map(code => verificationGapLabels[code] || code).join("\n")));
+ } catch(error) {
+  if(generation===sessionGeneration && request===detailRequest && node.isConnected) node.replaceChildren(el("h3","","自主推进判断 / Assessment"),el("p","context-warning","无法获取当前判断："+error.message));
+ }
+}
+function assessmentReason(code) { return assessmentReasonLabels[code] || code; }
+const assessmentReasonLabels={
+context_not_current:"来源已改变、失效或过期",execution_succeeded:"本项执行已成功；业务验收范围见下方缺口",context_replan_required:"需要根据当前来源重新建立任务",task_failed:"执行失败，检查错误后决定是否重试",task_cancelled:"任务已取消",lease_expired:"执行租约已过期",outcome_unknown:"执行结果不确定，先核对实际状态",attempts_exhausted:"已达到尝试次数上限",lease_recovery_pending:"等待执行租约恢复处理",lease_active:"执行租约有效",unrecognized_task_state:"任务状态无法识别",capability_unregistered:"未登记所需能力",capability_unavailable:"所需能力尚未配置",capability_scope_unsupported:"配置的等级上限不足以完成该项工作",dependency_missing:"依赖任务不存在",dependency_pending:"等待前置任务完成",dependency_blocked:"前置任务受阻，请查看其判断",manual_retry_required:"需要明确重试操作",approval_after_dependencies:"依赖完成后才能准备准确确认内容",approval_state_requires_retry:"需重新发起当前操作确认",retry_backoff:"等待重试间隔结束",hourly_run_budget:"本小时运行次数预算已用完",eligible_for_claim:"符合当前任务领取条件",runtime_preflight_not_evaluated:"工具、文件和存储等运行前检查将在执行时完成",approval_missing:"缺少具体操作授权",approval_policy_changed:"能力策略已变化，需要新确认",approval_expired:"原操作授权已过期",approval_evidence_changed:"授权绑定的输入或依赖证据已变化",approval_pending:"具体操作等待你确认",approval_not_granted:"当前操作没有有效授权"
+};
+
+const verificationGapLabels={semantic_completeness_unverified:"尚未证明信息提取完整",actions_not_executed:"尚未执行提取出的待办",source_truth_unverified:"未验证来源内容真实性",research_coverage_unverified:"未验证检索覆盖完整性",interactive_actions_not_supported:"此能力不支持网页交互操作",code_correctness_unverified:"未验证代码正确性",tests_not_executed:"未执行生成代码或测试",context_completeness_unverified:"上下文覆盖可能不完整",personal_goals_not_completed:"未证明个人目标已完成",plan_effectiveness_unverified:"尚未验证方案有效性",child_execution_not_implied:"计划成功不代表子任务已完成",goal_completion_unverified:"尚未证明整体目标完成",content_truth_unverified:"未验证生成内容事实",human_acceptance_required:"内容仍需人工验收",external_delivery_not_supported:"此能力不支持对外发送或发布",repository_not_modified:"尚未应用到原仓库",behavior_correctness_unverified:"未验证修改后的行为",content_correctness_unverified:"未验证成果内容正确性"};

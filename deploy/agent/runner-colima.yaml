@@ -1,0 +1,38 @@
+# Dedicated operator-controlled VM, never a model-supplied configuration.
+cpu: 2
+memory: 4
+rootDisk: 4
+disk: 8
+arch: aarch64
+runtime: docker
+vmType: vz
+mountType: virtiofs
+mounts: null
+mountInotify: false
+forwardAgent: false
+sshConfig: false
+sshPort: 0
+autoActivate: false
+portForwarder: none
+rosetta: false
+binfmt: false
+nestedVirtualization: false
+network:
+  dns: [1.1.1.1]
+  address: false
+  hostAddresses: false
+  preferredRoute: false
+kubernetes:
+  enabled: false
+provision: []
+env:
+  http_proxy: ""
+  https_proxy: ""
+  ftp_proxy: ""
+  no_proxy: ""
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  FTP_PROXY: ""
+  NO_PROXY: ""
+docker:
+  log-driver: none

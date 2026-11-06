@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "date": "2026-11-07",
+  "scope": "Host task profiles and read-only assessment; structured Atrium perception and freshness; synthetic validation only",
+  "default_levels": {
+    "collection_and_digest": 1,
+    "plan": 2,
+    "draft_and_patch": 3,
+    "local_delivery_review": 4,
+    "default_l5": false
+  },
+  "full_go_regression": "passed",
+  "affected_go_race": {
+    "agentcore": "passed",
+    "agentcontext": "passed",
+    "agentruntime": "passed",
+    "agentserver": "passed",
+    "command": "passed"
+  },
+  "affected_go_vet": "passed",
+  "structured_integration": {
+    "real_local_tls_to_mcp_to_ledger": true,
+    "synthetic_only": true,
+    "permission_denied_is_independent": true,
+    "member_instruction_text_does_not_create_tasks": true,
+    "reorder_refreshes_pointer_without_generation_churn": true,
+    "expired_context_fences_enqueue_decide_claim_retry": true,
+    "expired_then_fresh_changes_generation": true,
+    "continuous_perception_barrier": true,
+    "metadata_and_fact_transaction_rollback_independently_checked": true,
+    "freshness_deadline_is_minimum_of_observed_and_received_deadlines": true
+  },
+  "actual_chrome": {
+    "desktop_and_mobile": "passed",
+    "javascript_errors": 0,
+    "horizontal_overflow": false,
+    "actual_task_l1_assessment": "passed",
+    "failed_assessment_replaces_report": "passed",
+    "synthetic_structured_json_and_expiry_presentation": "passed",
+    "existing_creation_approval_delivery_download_history_lock_regression": "passed"
+  },
+  "python_regression": {
+    "tests": 23,
+    "passed": 23,
+    "real_synthetic_service_backup_restore": true,
+    "structured_metadata_row_fixture_preserved": true
+  },
+  "independent_review": "No remaining confirmed blockers after adding continuous claim barrier and write-failure source suspension",
+  "private_core_access": false,
+  "production_approval_decisions": 0,
+  "deployment": "Recorded separately in bilingual acceptance documents after fixed release verification",
+  "live_codex_regression": {
+    "synthetic_only": true,
+    "tasks": 3,
+    "runs": 3,
+    "simulated_approvals": 2,
+    "source_unchanged": true,
+    "restart_preserved_consent": true,
+    "artifact_hashes_verified": true,
+    "fixed_safe_arithmetic_before_failed_after_passed": true,
+    "daemon_patch_test_status": "unverified",
+    "vm_runner_not_yet_connected": true
+  }
+}

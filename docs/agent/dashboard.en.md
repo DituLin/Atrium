@@ -64,3 +64,17 @@ python3 scripts/agent/dashboard-smoke.py --binary /path/to/atrium-agent \
 This mode creates a temporary synthetic Markdown source, then removes one item. It checks real snapshot priority, due dates, conflicting evidence, retained history, literal HTML text, read-only interaction, and delayed snapshots after lock. It reads no production sources and makes no model calls.
 
 Extended real Chrome acceptance passed on 2026-11-07: a temporary source populated the real context ledger; ordering, due date, dual conflicting evidence, and history retained after removal were verified for six records. Desktop/mobile layout, delayed snapshots after lock, and literal HTML text passed with zero JavaScript errors and no horizontal overflow. Empty/truncated snapshots and both model-generated web request kinds were checked separately using explicit presentation fixtures, without approving or visiting external URLs. See the [sanitized acceptance record](evidence/dashboard-context-2026-11-07.json).
+
+## Task assessment and structured sources
+
+The current branch fetches a fresh assessment when task details open: L1–L4 capability stage, category, advancement state, blockers, responsible party and verification gaps. The historical recorded level remains separate; task success means that tool execution finished, not that the overall goal was completed. Reports show assessment time and task version; execution rechecks requirements. A failed fetch clears the report; locking clears it and ignores late responses. See [task assessment](task-assessment.en.md).
+
+Personal Context adds source state, coverage/pagination, observation and expiry times. JSON evidence shows the tool, JSON Pointer and literal value as text. Expired sources retain historical facts, explicitly marked unavailable for advancing bound tasks. Source status returns at most 128 entries with active sources first; it is not unlimited history. See [structured Atrium context](atrium-context.en.md).
+
+| Read-only endpoint | Result |
+| --- | --- |
+| `GET /api/tasks/{id}/assessment` | Current single-task report in an `assessments` array |
+| `GET /api/tasks/assessments?ids=<id>,<id>` | Up to 200 distinct IDs in request order, within one database transaction; query string limited to 12,000 bytes |
+| `GET /api/snapshot` | Adds fixed `task_profiles` and `context_sources`; sections use adjacent read transactions, not one atomic overall report |
+
+These endpoints require the local bearer credential and return `Cache-Control: no-store`. Assessment does not approve operations, invoke tools, refresh consent or mutate tasks. Actual execution remains responsible for storage/file and other runtime preflight checks.

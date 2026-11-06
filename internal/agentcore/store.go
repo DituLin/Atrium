@@ -334,7 +334,7 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 	}
 	digest := hash(spec)
 	err = s.transact(ctx, func(tx *sql.Tx, now time.Time) error {
-		current, contextErr := contextCurrent(ctx, tx, spec.ContextSource, spec.ContextGeneration)
+		current, contextErr := contextCurrent(ctx, tx, spec.ContextSource, spec.ContextGeneration, now)
 		if contextErr != nil {
 			return contextErr
 		}
@@ -365,14 +365,11 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 				return e
 			}
 		}
-		level := c.MaxLevel
-		if approvalRequired(c) && level > 4 {
-			level = 4
+		category, level, scopeErr := deriveTaskScope(spec, c)
+		if scopeErr != nil {
+			return scopeErr
 		}
-		if spec.RequestedLevel > 0 && spec.RequestedLevel < level {
-			level = spec.RequestedLevel
-		}
-		task = Task{RequireApproval: spec.RequireApproval, ContextSource: spec.ContextSource, ContextGeneration: spec.ContextGeneration, Priority: spec.Priority, Category: spec.Category, ID: newID(), Kind: spec.Kind, Title: spec.Title, Input: spec.Input, SourceKey: spec.SourceKey, Dependencies: spec.Dependencies, Level: level, Risk: c.Risk, Status: "queued", MaxAttempts: 3, AvailableAt: now, CreatedAt: now, UpdatedAt: now}
+		task = Task{RequireApproval: spec.RequireApproval, ContextSource: spec.ContextSource, ContextGeneration: spec.ContextGeneration, Priority: spec.Priority, Category: category, ID: newID(), Kind: spec.Kind, Title: spec.Title, Input: spec.Input, SourceKey: spec.SourceKey, Dependencies: spec.Dependencies, Level: level, Risk: c.Risk, Status: "queued", MaxAttempts: 3, AvailableAt: now, CreatedAt: now, UpdatedAt: now}
 		if !c.Available {
 			task.Status = "blocked"
 			task.ErrorCode = "capability_unavailable"
@@ -426,7 +423,7 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				if _, e = s.reconcileTaskPolicy(ctx, tx, t, now); e != nil {
 					return e
 				}
-				current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration)
+				current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration, now)
 				if contextErr != nil {
 					return contextErr
 				}
@@ -522,6 +519,14 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 			if !exists || !c.Available {
 				t.Status = "blocked"
 				t.ErrorCode = "capability_unavailable"
+				if e = save(ctx, tx, t, now, "blocked", t.ErrorCode); e != nil {
+					return e
+				}
+				continue
+			}
+			if !taskScopeSupported(t.Kind, c) {
+				t.Status = "blocked"
+				t.ErrorCode = "capability_scope_unsupported"
 				if e = save(ctx, tx, t, now, "blocked", t.ErrorCode); e != nil {
 					return e
 				}
@@ -716,10 +721,10 @@ func (s *Store) Decide(ctx context.Context, id, digest string, approve bool, act
 		}
 		c, ok := s.capabilities[t.Kind]
 		c = effectiveCapability(c, taskRequiresApproval(t))
-		if !ok || !c.Available || a.Status != "pending" || a.Digest != digest || t.Status != "waiting_approval" || t.ApprovalID != a.ID || t.Version != a.TaskVersion || a.PolicyDigest != hash(c) || !now.Before(a.ExpiresAt) {
+		if !ok || !c.Available || !taskScopeSupported(t.Kind, c) || a.Status != "pending" || a.Digest != digest || t.Status != "waiting_approval" || t.ApprovalID != a.ID || t.Version != a.TaskVersion || a.PolicyDigest != hash(c) || !now.Before(a.ExpiresAt) {
 			return ErrConflict
 		}
-		current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration)
+		current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration, now)
 		if contextErr != nil {
 			return contextErr
 		}
@@ -815,10 +820,10 @@ func (s *Store) Retry(ctx context.Context, id string) error {
 		t.RequireApproval = taskRequiresApproval(t)
 		c, ok := s.capabilities[t.Kind]
 		c = effectiveCapability(c, taskRequiresApproval(t))
-		if !ok || !c.Available {
+		if !ok || !c.Available || !taskScopeSupported(t.Kind, c) {
 			return ErrConflict
 		}
-		current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration)
+		current, contextErr := contextCurrent(ctx, tx, t.ContextSource, t.ContextGeneration, now)
 		if contextErr != nil {
 			return contextErr
 		}

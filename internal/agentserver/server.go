@@ -135,7 +135,35 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		for i := range snap.Tasks {
 			snap.Tasks[i].LeaseToken = ""
 		}
-		respond(w, 200, snap)
+		sources, err := s.store.ContextSources(r.Context())
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		respond(w, 200, struct {
+			agentcore.Snapshot
+			Profiles []agentcore.TaskProfile         `json:"task_profiles"`
+			Sources  []agentcore.ContextSourceStatus `json:"context_sources"`
+		}{snap, agentcore.TaskProfiles(), sources})
+	case r.Method == "GET" && (r.URL.Path == "/api/tasks/assessments" || (len(parts) == 4 && parts[1] == "tasks" && parts[3] == "assessment")):
+		var ids []string
+		if len(parts) == 4 {
+			ids = []string{parts[2]}
+		} else {
+			if len(r.URL.RawQuery) > 12000 {
+				problem(w, 400, "invalid_request")
+				return
+			}
+			ids = strings.Split(r.URL.Query().Get("ids"), ",")
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		assessments, err := s.store.AssessTasks(ctx, ids)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		respond(w, 200, map[string]any{"assessments": assessments})
 	case r.Method == "GET" && r.URL.Path == "/api/tasks/history":
 		limit := 50
 		if raw := r.URL.Query().Get("limit"); raw != "" {

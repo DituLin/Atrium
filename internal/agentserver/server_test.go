@@ -224,3 +224,33 @@ func TestObservabilityRequiresAuthenticationAndOmitsPayload(t *testing.T) {
 	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	require.Equal(t, 404, request(h, "POST", "/api/observability", "{}", testToken, "http://localhost").Code)
 }
+
+func TestAssessmentRoutesReadOnlyAuthenticatedAndBounded(t *testing.T) {
+	s, h, _ := fixture(t)
+	task := enqueue(t, s, "read", "assessment-route")
+	before, err := s.Snapshot(context.Background())
+	require.NoError(t, err)
+	for _, path := range []string{"/api/tasks/" + task.ID + "/assessment", "/api/tasks/assessments?ids=" + task.ID} {
+		require.Equal(t, 401, request(h, "GET", path, "", "", "").Code)
+		w := request(h, "GET", path, "", testToken, "")
+		require.Equal(t, 200, w.Code)
+		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		require.NotContains(t, w.Body.String(), "lease_token")
+		var out struct {
+			Assessments []agentcore.TaskAssessment `json:"assessments"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		require.Len(t, out.Assessments, 1)
+		require.Equal(t, task.ID, out.Assessments[0].TaskID)
+		require.Equal(t, "ready", out.Assessments[0].Advance)
+	}
+	require.Equal(t, 400, request(h, "GET", "/api/tasks/assessments?ids="+task.ID+","+task.ID, "", testToken, "").Code)
+	require.Equal(t, 400, request(h, "GET", "/api/tasks/assessments?ids="+strings.Repeat("a", 12001), "", testToken, "").Code)
+	require.Equal(t, 404, request(h, "POST", "/api/tasks/"+task.ID+"/assessment", "{}", testToken, "http://localhost").Code)
+	after, err := s.Snapshot(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	w := request(h, "GET", "/api/snapshot", "", testToken, "")
+	require.Contains(t, w.Body.String(), `"task_profiles"`)
+	require.Contains(t, w.Body.String(), `"context_sources":[]`)
+}

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/DituLin/Atrium/internal/agentcore"
 )
 
 type PlanStep struct {
@@ -72,7 +74,7 @@ func (t *Tools) model(ctx context.Context, mode, prompt string) (ModelOutput, er
 		sources = append(sources, id)
 	}
 	sort.Strings(sources)
-	request, _ := json.Marshal(map[string]any{"mode": mode, "prompt": prompt, "context": map[string]any{"capabilities": t.Config.Capabilities(), "document_sources": sources, "development_sources": t.Config.developmentIDs(), "research_hosts": t.Config.ResearchHosts}})
+	request, _ := json.Marshal(map[string]any{"mode": mode, "prompt": prompt, "context": map[string]any{"capabilities": t.Config.Capabilities(), "task_profiles": agentcore.TaskProfiles(), "document_sources": sources, "development_sources": t.Config.developmentIDs(), "research_hosts": t.Config.ResearchHosts}})
 	raw, err := runBounded(ctx, t.Config.NodePath, []string{t.Config.AdapterPath}, t.Config.DataDir, env, request)
 	if err != nil {
 		return out, err
@@ -165,7 +167,7 @@ func (c Config) modelFingerprint() (string, error) {
 		}
 		modules[filepath.Base(path)] = digest(string(data))
 	}
-	raw, _ := json.Marshal(map[string]any{"modules": modules, "environment": env, "adapter": digest(string(adapter)), "adapter_path": c.AdapterPath, "node_path": c.NodePath, "sources": sources, "hosts": c.ResearchHosts, "ips": c.ResearchIPs, "model_plans": c.ModelPlans, "data_policy": c.ModelDataPolicy, "development_sources": c.DevelopmentSources})
+	raw, _ := json.Marshal(map[string]any{"task_profiles": agentcore.TaskProfiles(), "modules": modules, "environment": env, "adapter": digest(string(adapter)), "adapter_path": c.AdapterPath, "node_path": c.NodePath, "sources": sources, "hosts": c.ResearchHosts, "ips": c.ResearchIPs, "model_plans": c.ModelPlans, "data_policy": c.ModelDataPolicy, "development_sources": c.DevelopmentSources})
 	return digest(string(raw)), nil
 }
 

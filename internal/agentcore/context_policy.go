@@ -19,7 +19,7 @@ func effectiveCapability(c Capability, require bool) Capability {
 	}
 	return c
 }
-func contextCurrent(ctx context.Context, tx *sql.Tx, source string, generation int64) (bool, error) {
+func contextCurrent(ctx context.Context, tx *sql.Tx, source string, generation int64, now time.Time) (bool, error) {
 	if source == "" {
 		return generation == 0, nil
 	}
@@ -32,7 +32,14 @@ func contextCurrent(ctx context.Context, tx *sql.Tx, source string, generation i
 	if err != nil {
 		return false, err
 	}
-	return active == 1 && current == generation, nil
+	if active != 1 || current != generation {
+		return false, nil
+	}
+	metadata, err := readContextMetadata(ctx, tx, source)
+	if err != nil {
+		return false, err
+	}
+	return metadata == nil || metadata.current(now), nil
 }
 func cancelTask(ctx context.Context, tx *sql.Tx, t *Task, now time.Time, code string) error {
 	clearLease(t)

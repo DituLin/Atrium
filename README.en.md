@@ -78,6 +78,8 @@ SQLite, indexes, original buffers and caches reside on the local disk; SQLite is
 
 A separate [Atrium Agent service](docs/agent/README.en.md) adds a private task ledger, L1–L5 policy, dependency graphs and parallel workers, Inbox/Outbox, authenticated console, artifact verification, retries and recovery. It reuses existing MCP and document parsers, generates plans/drafts through bounded Pi/Codex adapters, and reads explicitly allowed public web sources.
 
+Tasks now expose [stage and advancement assessment](docs/agent/task-assessment.en.md); [structured Atrium sources](docs/agent/atrium-context.en.md) retain permission, coverage and freshness evidence. The separate [isolated development environment](docs/agent/isolated-runner.en.md) passed real synthetic boundary tests; integration with the background model repair loop remains pending.
+
 Model data sharing enters Outbox by default. External sending and publishing are not implemented. Real Core authorization, model-account availability and long-duration acceptance are tracked separately; code or synthetic test success does not establish complete autonomous-steward delivery. Build with `make build-agent`; configuration and evidence are linked from the service guide.
 
 ## Development quick start
