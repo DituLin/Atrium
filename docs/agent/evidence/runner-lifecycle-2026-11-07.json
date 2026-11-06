@@ -46,7 +46,31 @@
     "failed_request_and_lock_clear_evidence": true
   },
   "deployment": {
-    "status": "Awaiting fixed-commit packaging and deployment verification"
+    "status": "verified",
+    "release_commit": "56b01f81f52b235c280040bef91dea94965c2c28",
+    "release_inventory_verified": true,
+    "exact_package_empty_ledger_preflight": true,
+    "login_service_registered_and_run_at_load": true,
+    "second_scheduled_observation_ready": true,
+    "scheduled_runs_observed": 2,
+    "last_exit_code": 0,
+    "fresh_environment_api_ready": true,
+    "operator_foreground_kill_test_is_not_host_reboot_test": true,
+    "host_reboot_or_logout_test": false,
+    "postrelease_public_document_task_and_artifact_hashes": true,
+    "agent_restart_retained_state": true,
+    "tasks": 19,
+    "runs": 21,
+    "context_count": 3,
+    "pending_approvals": 1,
+    "production_model_attempts": 0,
+    "development_source_registry_empty": true,
+    "observation_samples": 95,
+    "observation_instances": 11,
+    "observation_discontinuities": 10,
+    "sampled_coverage_ms": 5041458,
+    "pre_upgrade_backup_files": 13,
+    "post_upgrade_backup_files": 14
   },
   "limitations": [
     "VM readiness is historical environment evidence, not overall service health",
