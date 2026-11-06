@@ -1,0 +1,17 @@
+[Unit]
+Description=Atrium proactive Agent
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/atrium-agent/atrium-agent serve --config %h/.local/share/atrium-agent/config.json
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/atrium-agent
+
+[Install]
+WantedBy=default.target

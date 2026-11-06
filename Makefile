@@ -94,3 +94,14 @@ release-brain-host:
 .PHONY: release-package
 release-package:
 	./deploy/build-release.sh "$(RELEASE_DIR)" "$(or $(RELEASE_SHA),HEAD)"
+
+.PHONY: build-agent test-agent
+build-agent:
+	@mkdir -p $(BIN_DIR)
+	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN_DIR)/atrium-agent ./cmd/atrium-agent
+
+test-agent:
+	go test -race ./internal/agentcore ./internal/agentruntime ./internal/agentserver ./internal/agenttools ./cmd/atrium-agent
+	python3 -m unittest discover -s scripts/agent -p 'test_*.py'
+	python3 -m unittest discover -s deploy/agent -p 'test_release.py'
+	cd adapters/agent && npm test

@@ -1,0 +1,9 @@
+{
+  "ATRIUM_AGENT_PROVIDER": "deepseek",
+  "ATRIUM_AGENT_MODEL": "deepseek-chat",
+  "ATRIUM_AGENT_BASE_URL": "https://api.deepseek.com",
+  "ATRIUM_AGENT_API_KEY": "REPLACE_IN_PRIVATE_0600_FILE",
+  "ATRIUM_AGENT_MAX_TOKENS": "2048",
+  "ATRIUM_AGENT_TIMEOUT_MS": "60000",
+  "ATRIUM_AGENT_SAFETY": "off"
+}

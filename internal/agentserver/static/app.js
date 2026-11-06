@@ -1,0 +1,920 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+let sessionGeneration = 0;
+let createDependencies = [];
+let historyCursor = "",
+  historyDone = false;
+let token = "",
+  snapshot = {
+    tasks: [],
+    inbox: [],
+    outbox: [],
+    events: [],
+    runs: [],
+    capabilities: [],
+  },
+  view = "overview",
+  loading = false,
+  createKey = "";
+const stateLabels = {
+  queued: "等待执行",
+  running: "执行中",
+  waiting_approval: "待你确认",
+  succeeded: "已交付",
+  failed: "失败",
+  blocked: "受阻",
+  cancelled: "已取消",
+  pending: "待确认",
+  approved: "已批准",
+  rejected: "已拒绝",
+  expired: "已过期",
+  retry_wait: "等待重试",
+};
+const viewLabels = {
+  overview: [
+    "让事情，持续向前。",
+    "发现线索、推进任务，在关键时刻交由你决定。",
+  ],
+  inbox: ["新的线索，新的可能。", "从主动感知中发现待办，保留每项工作的来源。"],
+  outbox: ["关键一步，由你决定。", "先查看具体操作与背景，再批准或拒绝执行。"],
+  tasks: [
+    "每一件事，都有进展。",
+    "查看任务依赖、执行等级、重试与最终交付成果。",
+  ],
+  audit: ["每一步，都有迹可循。", "持续记录状态变化、工具执行与人工决策。"],
+  capabilities: [
+    "知道能做什么。",
+    "能力可用性与权限策略共同决定自主执行边界。",
+  ],
+};
+const textKinds = new Set(["context.digest", "document.draft", "task.plan"]);
+const descriptions = {
+  "research.fetch": "从允许的 HTTPS 主机检索公开资料，并校验网络边界。",
+  "document.extract": "提取授权本地文档中的文字。",
+  "browser.inspect": "在隔离浏览器中读取允许的公开网页正文。",
+  "context.digest": "整理个人上下文，提取重点与待办。",
+  "document.draft": "确认共享给配置的外部模型后，根据资料生成文稿。",
+  "repo.inspect": "检查授权仓库并生成报告。",
+  "atrium.snapshot": "读取已授权的 Atrium 上下文。",
+  "delivery.review": "将具体交付动作放入人工确认流程。",
+  "task.plan": "确认共享给配置的外部模型后，分析目标并生成计划。",
+};
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = String(text);
+  return node;
+}
+function button(text, cls, fn) {
+  const node = el("button", cls, text);
+  node.type = "button";
+  node.addEventListener("click", fn);
+  return node;
+}
+function badge(status) {
+  return el(
+    "span",
+    "badge " + (/^[a-z_]+$/.test(status) ? status : ""),
+    stateLabels[status] || status,
+  );
+}
+function time(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  return isNaN(d)
+    ? "—"
+    : d.toLocaleString("zh-CN", {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+function notice(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      Authorization: "Bearer " + token,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {}),
+    },
+    cache: "no-store",
+    credentials: "omit",
+  });
+  if (!response.ok) {
+    let code = "request_failed";
+    try {
+      code = (await response.json()).error || code;
+    } catch {}
+    const labels = {
+      unauthorized: "令牌无效或已失效，请重新连接。",
+      state_conflict: "任务或确认状态已变化。请刷新后重新查看。",
+      invalid_request: "输入不符合此能力的要求，请检查后重试。",
+      invalid_json: "输入不是有效的 JSON 或包含未知字段。",
+      artifact_integrity_failed: "成果校验失败，文件与交付清单不一致。",
+      origin_forbidden: "请求来源不受允许，请使用本机控制台。",
+      internal_error: "服务暂时无法完成请求，请检查执行记录。",
+    };
+    throw new Error(labels[code] || "操作未完成：" + code);
+  }
+  return response;
+}
+async function mutate(path, payload) {
+  const generation = sessionGeneration;
+  try {
+    await api(path, { method: "POST", body: JSON.stringify(payload) });
+    if (generation !== sessionGeneration) return false;
+    notice("");
+    await refresh();
+    return generation === sessionGeneration;
+  } catch (error) {
+    if (generation === sessionGeneration) notice(error.message);
+    return false;
+  }
+}
+function lock() {
+  sessionGeneration++;
+  token = "";
+  historyCursor = "";
+  historyDone = false;
+  snapshot = {
+    tasks: [],
+    inbox: [],
+    outbox: [],
+    events: [],
+    runs: [],
+    capabilities: [],
+  };
+  $("token").value = "";
+  $("create-form").reset();
+  $("workspace").hidden = true;
+  $("unlock-panel").hidden = false;
+  $("connection").textContent = "● 已锁定";
+  $("connection").classList.remove("live");
+  $("detail-dialog").close();
+  $("create-dialog").close();
+  $("content").replaceChildren();
+  $("metrics").replaceChildren();
+  $("detail-body").replaceChildren();
+  $("detail-title").textContent = "任务详情";
+  $("nav-outbox").textContent = "0";
+  notice("");
+}
+async function refresh() {
+  if (!token || loading) return;
+  loading = true;
+  const generation = sessionGeneration;
+  $("refresh").disabled = true;
+  try {
+    const response = await api("/api/snapshot");
+    const next = await response.json();
+    if (generation !== sessionGeneration) return;
+    if (historyCursor) {
+      const ids = new Set((next.tasks || []).map((t) => t.id));
+      next.tasks = [
+        ...(next.tasks || []),
+        ...snapshot.tasks.filter(
+          (t) =>
+            !ids.has(t.id) &&
+            ["succeeded", "failed", "cancelled"].includes(t.status),
+        ),
+      ];
+    }
+    for (const key of [
+      "tasks",
+      "inbox",
+      "outbox",
+      "events",
+      "runs",
+      "capabilities",
+    ])
+      if (!Array.isArray(next[key])) next[key] = [];
+    snapshot = next;
+    $("workspace").hidden = false;
+    $("unlock-panel").hidden = true;
+    $("connection").textContent = "● 已连接 · 每 5 秒同步";
+    $("connection").classList.add("live");
+    $("last-updated").textContent = "最近同步 " + time(new Date());
+    render();
+  } catch (error) {
+    if (generation !== sessionGeneration) return;
+    $("connection").textContent = "● 连接异常";
+    $("connection").classList.remove("live");
+    notice(error.message);
+  } finally {
+    loading = false;
+    $("refresh").disabled = false;
+  }
+}
+function panel(title, kicker) {
+  const box = el("section", "panel"),
+    head = el("div", "panel-head"),
+    labels = el("div");
+  labels.append(el("h2", "", title), el("div", "section-kicker", kicker));
+  head.append(labels);
+  box.append(head);
+  return { box, head };
+}
+function empty(text) {
+  const node = el("div", "empty");
+  node.append(el("div", "empty-symbol", "◇"), el("div", "", text));
+  return node;
+}
+function renderMetrics() {
+  const definitions = [
+    [
+      "活跃任务",
+      "ACTIVE",
+      snapshot.tasks.filter((t) =>
+        ["queued", "running", "retry_wait"].includes(t.status),
+      ).length,
+      "持续推进授权范围内的工作",
+      "",
+    ],
+    [
+      "等待你的决定",
+      "OUTBOX",
+      snapshot.outbox.filter((a) => a.status === "pending").length,
+      "重要操作先经你确认",
+      "attention",
+    ],
+    [
+      "已交付成果",
+      "DELIVERED",
+      snapshot.tasks.filter((t) => t.status === "succeeded").length,
+      "结果已写入持久任务记录",
+      "done",
+    ],
+    [
+      "需要关注",
+      "ATTENTION",
+      snapshot.tasks.filter((t) => ["failed", "blocked"].includes(t.status))
+        .length,
+      "查看原因并进行人工干预",
+      "",
+    ],
+  ];
+  $("metrics").replaceChildren(
+    ...definitions.map(([label, eng, count, foot, cls]) => {
+      const node = el("div", "metric " + cls),
+        name = el("div", "metric-label");
+      name.append(el("span", "", label), el("span", "", eng));
+      node.append(
+        name,
+        el("div", "metric-value", String(count).padStart(2, "0")),
+        el("div", "metric-foot", foot),
+      );
+      return node;
+    }),
+  );
+  $("nav-outbox").textContent = snapshot.outbox.filter(
+    (a) => a.status === "pending",
+  ).length;
+}
+function taskRow(task) {
+  const row = el("div", "task-row");
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.setAttribute("aria-label", "查看任务 " + task.title);
+  row.addEventListener("click", () => showTask(task));
+  row.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      showTask(task);
+    }
+  });
+  const main = el("div", "row-main"),
+    meta = el("div", "row-meta");
+  meta.append(
+    el("span", "", task.kind),
+    el("span", "", "L" + task.level),
+    el("span", "", time(task.updated_at)),
+  );
+  main.append(el("div", "row-title", task.title), meta);
+  row.append(
+    el("span", "task-dot", task.status === "running" ? "◉" : "◇"),
+    main,
+    badge(task.status),
+  );
+  return row;
+}
+function approvalContext(approval) {
+  const kind =
+    approval.payload?.kind ||
+    snapshot.tasks.find((task) => task.id === approval.task_id)?.kind;
+  if (["document.draft", "task.plan"].includes(kind))
+    return {
+      label: "外部模型资料共享 / External model data sharing",
+      explanation:
+        "批准后，将把以下任务输入及已完成的依赖资料提供给配置的模型服务，用于生成文稿或执行计划。请检查具体输入和依赖证据。",
+      confirm: "确认共享资料并执行 →",
+    };
+  if (kind === "delivery.review")
+    return {
+      label: "本地成果交付确认 / Local delivery review",
+      explanation:
+        "批准后，将核验指定成果并在本地任务中心生成交付回执。此操作不发送消息或公开发布。",
+      confirm: "确认本地交付 →",
+    };
+  return {
+    label: "重要操作确认 / Action approval",
+    explanation:
+      "批准后，Agent 将按以下具体内容执行。请核对任务输入、依赖资料和作用范围。",
+    confirm: "确认并授权执行 →",
+  };
+}
+function approvalCard(approval) {
+  const expired =
+    approval.status === "pending" &&
+    new Date(approval.expires_at) <= new Date();
+  const card = el("article", "approval");
+  const approvalInfo = approvalContext(approval);
+  card.append(
+    badge(expired ? "expired" : approval.status),
+    el("div", "section-kicker", approvalInfo.label),
+    el("h3", "", approval.title),
+    el(
+      "p",
+      "",
+      `有效期至 ${time(approval.expires_at)} · 授权只适用于当前操作版本`,
+    ),
+  );
+  const actions = el("div", "approval-actions");
+  actions.append(
+    button("查看具体操作 →", "secondary", () => showApproval(approval)),
+  );
+  card.append(actions);
+  return card;
+}
+function eventRow(event) {
+  const row = el("div", "timeline-row");
+  row.append(
+    el("div", "timeline-time", time(event.at)),
+    el("div", "timeline-title", event.kind),
+    el(
+      "div",
+      "timeline-detail",
+      (event.task_id || "系统") + (event.detail ? " · " + event.detail : ""),
+    ),
+  );
+  return row;
+}
+function switchView(next) {
+  view = next;
+  render();
+  document
+    .querySelectorAll(".nav-item")
+    .forEach((node) =>
+      node.classList.toggle("active", node.dataset.view === view),
+    );
+}
+function render() {
+  renderMetrics();
+  $("view-title").textContent = viewLabels[view][0];
+  $("view-description").textContent = viewLabels[view][1];
+  const content = $("content");
+  const filterText = $("task-search")?.value || "",
+    filterStatus = $("task-status")?.value || "";
+  const activeId = document.activeElement?.id;
+  content.replaceChildren();
+  if (view === "overview") {
+    const grid = el("div", "grid"),
+      left = el("div"),
+      right = el("div"),
+      tasks = panel("正在推进", "TASK ACTIVITY"),
+      outbox = panel("需要你的决定", "HUMAN IN THE LOOP");
+    tasks.head.append(
+      button("全部任务 ↗", "quiet", () => switchView("tasks")),
+    );
+    const ordered = [...snapshot.tasks]
+      .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+      .slice(0, 6);
+    ordered.length
+      ? tasks.box.append(...ordered.map(taskRow))
+      : tasks.box.append(empty("尚无任务。从新建任务开始，或等待上下文感知。"));
+    left.append(tasks.box);
+    const pending = snapshot.outbox.filter((a) => a.status === "pending");
+    pending.length
+      ? outbox.box.append(...pending.slice(0, 3).map(approvalCard))
+      : outbox.box.append(empty("目前没有需要你确认的操作。"));
+    right.append(outbox.box);
+    grid.append(left, right);
+    content.append(grid);
+    const recent = panel("最近活动", "LATEST EVENTS");
+    recent.box.classList.add("detail-section");
+    const events = [...snapshot.events].reverse().slice(0, 5);
+    events.length
+      ? recent.box.append(...events.map(eventRow))
+      : recent.box.append(empty("运行事件将在这里出现。"));
+    content.append(recent.box);
+  } else if (view === "tasks") {
+    renderTasks(content, filterText, filterStatus);
+    if (activeId === "task-search") {
+      $("task-search").focus();
+      $("task-search").setSelectionRange(filterText.length, filterText.length);
+    }
+  } else if (view === "outbox") {
+    const box = panel("人工决策队列", "APPROVALS · EXACT ACTION & VERSION");
+    snapshot.outbox.length
+      ? box.box.append(...[...snapshot.outbox].reverse().map(approvalCard))
+      : box.box.append(empty("尚无确认请求。"));
+    content.append(box.box);
+  } else if (view === "inbox") {
+    const box = panel("已发现的信息", "DISCOVERY INBOX");
+    for (const item of [...snapshot.inbox].reverse()) {
+      const row = el("div", "task-row"),
+        main = el("div", "row-main");
+      main.append(
+        el("div", "row-title", item.title),
+        el("div", "row-meta", item.source_key + " · " + time(item.created_at)),
+      );
+      const task = snapshot.tasks.find((t) => t.id === item.task_id);
+      row.append(el("span", "task-dot", "↓"), main);
+      if (task) row.append(button("查看任务 →", "quiet", () => showTask(task)));
+      box.box.append(row);
+    }
+    if (!snapshot.inbox.length)
+      box.box.append(empty("上下文感知发现的事项将在这里出现。"));
+    content.append(box.box);
+  } else if (view === "audit") {
+    const attempts = panel("执行尝试", "AGENT RUNS · WORKER · OUTCOME");
+    for (const run of [...(snapshot.runs || [])].reverse()) {
+      const row = el("div", "timeline-row");
+      row.append(
+        el("div", "timeline-time", time(run.started_at)),
+        badge(run.status),
+        el("div", "timeline-title", `${run.worker} · 第 ${run.attempt} 次尝试`),
+        el(
+          "div",
+          "timeline-detail",
+          run.task_id +
+            " · " +
+            (run.error_code || run.result?.summary || "等待结果"),
+        ),
+      );
+      attempts.box.append(row);
+    }
+    if (!snapshot.runs?.length) attempts.box.append(empty("尚无执行尝试。"));
+    attempts.box.classList.add("detail-section");
+    content.append(attempts.box);
+    const box = panel("执行与决策记录", "DURABLE AUDIT TRAIL");
+    const events = [...snapshot.events].reverse();
+    events.length
+      ? box.box.append(...events.map(eventRow))
+      : box.box.append(empty("暂无执行记录。"));
+    content.append(box.box);
+  } else {
+    const grid = el("div", "tool-grid");
+    for (const capability of snapshot.capabilities) {
+      const card = el("article", "tool-card panel");
+      card.append(
+        el(
+          "div",
+          "eyebrow",
+          capability.available ? "AVAILABLE" : "UNAVAILABLE",
+        ),
+        el("h3", "detail-section", capability.name),
+        el(
+          "p",
+          "",
+          descriptions[capability.name] || "已注册的受控任务执行器。",
+        ),
+        el(
+          "p",
+          "",
+          `最高自主等级 L${capability.max_level} · 风险类别 ${capability.risk}`,
+        ),
+        badge(capability.available ? "succeeded" : "blocked"),
+      );
+      grid.append(card);
+    }
+    content.append(grid);
+    if (!snapshot.capabilities.length)
+      content.append(empty("尚未注册工具能力。"));
+  }
+}
+function renderTasks(content, query, status) {
+  const filters = el("div", "filter-row"),
+    search = el("input"),
+    select = el("select");
+  search.id = "task-search";
+  search.placeholder = "搜索任务名称或类型…";
+  search.setAttribute("aria-label", "搜索任务");
+  search.value = query;
+  select.id = "task-status";
+  select.setAttribute("aria-label", "按状态筛选");
+  const all = el("option", "", "全部状态");
+  all.value = "";
+  select.append(all);
+  for (const [key, label] of Object.entries(stateLabels)) {
+    const option = el("option", "", label);
+    option.value = key;
+    select.append(option);
+  }
+  select.value = status;
+  filters.append(search, select);
+  content.append(filters);
+  const list = panel("任务队列", "TASKS · DEPENDENCIES · RESULTS");
+  const update = () => {
+    while (list.box.children.length > 1) list.box.lastChild.remove();
+    const tasks = snapshot.tasks
+      .filter(
+        (t) =>
+          (!select.value || t.status === select.value) &&
+          `${t.title} ${t.kind}`
+            .toLowerCase()
+            .includes(search.value.toLowerCase()),
+      )
+      .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+    tasks.length
+      ? list.box.append(...tasks.map(taskRow))
+      : list.box.append(empty("没有符合条件的任务。"));
+  };
+  search.addEventListener("input", update);
+  select.addEventListener("change", update);
+  update();
+  content.append(list.box);
+  const more = button(
+    historyDone ? "已加载全部历史" : "加载更早的任务历史 ↓",
+    "secondary detail-section",
+    loadHistory,
+  );
+  more.disabled = historyDone;
+  content.append(more);
+}
+function detailSection(title, body, isCode = false) {
+  const node = el("section", "detail-section");
+  node.append(
+    el("h3", "", title),
+    el(isCode ? "pre" : "p", "", isCode ? JSON.stringify(body, null, 2) : body),
+  );
+  return node;
+}
+function showTask(task) {
+  $("detail-title").textContent = task.title;
+  const body = $("detail-body");
+  body.replaceChildren();
+  const meta = el("div", "detail-meta");
+  meta.append(
+    badge(task.status),
+    el("span", "", "L" + task.level),
+    el("span", "", task.kind),
+    el("span", "", `尝试 ${task.attempts}/${task.max_attempts}`),
+  );
+  body.append(
+    meta,
+    detailSection("任务 ID", task.id),
+    detailSection("任务输入 / Input", task.input, true),
+  );
+  if (task.dependencies?.length)
+    body.append(
+      detailSection("前置任务 / Dependencies", task.dependencies.join("\n")),
+    );
+  if (task.error_code)
+    body.append(detailSection("异常 / Error", task.error_code));
+  if (task.result?.summary)
+    body.append(detailSection("交付结果 / Result", task.result.summary));
+  if (task.result?.data)
+    body.append(detailSection("结构化结果", task.result.data, true));
+  for (const [index, artifact] of (task.result?.artifacts || []).entries()) {
+    body.append(
+      button(
+        `↓ 下载 ${artifact.path} · ${artifact.bytes} bytes`,
+        "secondary artifact-button",
+        () => download(task, index, artifact),
+      ),
+    );
+  }
+  const actions = el("div", "dialog-actions");
+  if (
+    task.status === "succeeded" &&
+    task.result?.artifacts?.length &&
+    snapshot.capabilities.some(
+      (c) => c.name === "delivery.review" && c.available,
+    )
+  ) {
+    actions.append(
+      button("提交交付确认 →", "primary", () => {
+        $("detail-dialog").close();
+        openCreate();
+        $("task-title").value = "交付确认：" + task.title;
+        $("task-kind").value = "delivery.review";
+        createDependencies = [task.id];
+        $("task-input").value = JSON.stringify(
+          {
+            artifact: task.result.artifacts[0],
+            note: task.result.summary || task.title,
+          },
+          null,
+          2,
+        );
+        kindChanged();
+      }),
+    );
+  }
+  const approval = snapshot.outbox.find(
+    (a) => a.task_id === task.id && a.status === "pending",
+  );
+  if (approval)
+    actions.append(
+      button("查看待确认操作 →", "primary", () => showApproval(approval)),
+    );
+  if (
+    ["failed", "blocked", "cancelled", "waiting_approval"].includes(task.status)
+  )
+    actions.append(
+      button(
+        task.status === "waiting_approval" ? "重新发起确认" : "重试任务",
+        "secondary",
+        async () => {
+          if (
+            await mutate(
+              "/api/tasks/" + encodeURIComponent(task.id) + "/retry",
+              {},
+            )
+          )
+            $("detail-dialog").close();
+        },
+      ),
+    );
+  if (
+    ["queued", "running", "waiting_approval", "retry_wait", "blocked"].includes(
+      task.status,
+    )
+  )
+    actions.append(
+      button("取消任务", "secondary danger", async () => {
+        if (
+          await mutate(
+            "/api/tasks/" + encodeURIComponent(task.id) + "/cancel",
+            {},
+          )
+        )
+          $("detail-dialog").close();
+      }),
+    );
+  body.append(actions);
+  if (!$("detail-dialog").open) $("detail-dialog").showModal();
+}
+function showApproval(approval) {
+  const approvalInfo = approvalContext(approval);
+  const expired =
+    approval.status === "pending" &&
+    new Date(approval.expires_at) <= new Date();
+  $("detail-title").textContent = approval.title;
+  const body = $("detail-body");
+  body.replaceChildren(
+    badge(expired ? "expired" : approval.status),
+    detailSection(
+      approvalInfo.label,
+      approvalInfo.explanation +
+        " 授权绑定当前摘要与任务版本；内容变化或过期后需要重新确认。",
+    ),
+    detailSection("操作内容 / Exact payload", approval.payload, true),
+    detailSection("授权摘要 / Digest", approval.digest),
+    detailSection("有效期 / Expires", time(approval.expires_at)),
+  );
+  if (
+    typeof approval.payload?.destination === "string" &&
+    approval.payload.destination
+  )
+    body.append(
+      detailSection("资料接收方 / Destination", approval.payload.destination),
+    );
+  const dependencies = approval.payload?.dependencies;
+  if (Array.isArray(dependencies) && dependencies.length) {
+    const evidence = el("section", "detail-section");
+    evidence.append(
+      el("h3", "", "已完成的依赖证据 / Completed dependency evidence"),
+    );
+    for (const dependency of dependencies) {
+      if (typeof dependency.task_id !== "string") continue;
+      const entry = el("div", "approval");
+      entry.append(
+        el("h3", "", dependency.title || dependency.task_id),
+        el(
+          "p",
+          "",
+          dependency.summary_excerpt || "查看完整任务结果与交付文件。",
+        ),
+        el(
+          "div",
+          "timeline-detail",
+          "Result SHA-256: " + (dependency.result_sha256 || "—"),
+        ),
+      );
+      entry.append(
+        button("查看完整证据 →", "secondary", async () => {
+          const generation = sessionGeneration;
+          try {
+            const response = await api(
+              "/api/tasks/" + encodeURIComponent(dependency.task_id),
+            );
+            const task = await response.json();
+            if (generation !== sessionGeneration) return;
+            showTask(task);
+          } catch (error) {
+            if (generation === sessionGeneration) notice(error.message);
+          }
+        }),
+      );
+      evidence.append(entry);
+    }
+    body.append(evidence);
+  }
+  const task = snapshot.tasks.find((t) => t.id === approval.task_id);
+  if (task?.result?.summary)
+    body.append(detailSection("相关任务背景", task.result.summary));
+  if (expired) {
+    body.append(
+      detailSection(
+        "确认已过期",
+        "重新发起确认会生成新的授权摘要。请再次核对具体操作。",
+      ),
+      button("重新发起确认", "primary", async () => {
+        if (
+          await mutate(
+            "/api/tasks/" + encodeURIComponent(approval.task_id) + "/retry",
+            {},
+          )
+        )
+          $("detail-dialog").close();
+      }),
+    );
+  } else if (approval.status === "pending") {
+    const actions = el("div", "dialog-actions");
+    const decide = async (approve) => {
+      for (const btn of actions.querySelectorAll("button")) btn.disabled = true;
+      const ok = await mutate(
+        "/api/outbox/" + encodeURIComponent(approval.id) + "/decision",
+        { digest: approval.digest, approve },
+      );
+      if (ok) $("detail-dialog").close();
+      else {
+        for (const btn of actions.querySelectorAll("button"))
+          btn.disabled = false;
+      }
+    };
+    actions.append(
+      button("拒绝执行", "secondary danger", () => decide(false)),
+      button(approvalInfo.confirm, "primary", () => decide(true)),
+    );
+    body.append(actions);
+  }
+  if (!$("detail-dialog").open) $("detail-dialog").showModal();
+}
+async function loadHistory() {
+  const generation = sessionGeneration;
+  try {
+    const response = await api(
+      "/api/tasks/history?limit=50" +
+        (historyCursor ? "&before=" + encodeURIComponent(historyCursor) : ""),
+    );
+    const page = await response.json();
+    if (generation !== sessionGeneration) return;
+    const ids = new Set(snapshot.tasks.map((t) => t.id));
+    snapshot.tasks.push(...page.tasks.filter((t) => !ids.has(t.id)));
+    historyCursor = page.next_cursor || historyCursor;
+    historyDone = !page.next_cursor;
+    render();
+  } catch (error) {
+    notice(error.message);
+  }
+}
+async function download(task, index, artifact) {
+  const generation = sessionGeneration;
+  try {
+    const response = await api(
+      "/api/tasks/" + encodeURIComponent(task.id) + "/artifacts/" + index,
+    );
+    const blob = await response.blob();
+    if (generation !== sessionGeneration) return;
+    const url = URL.createObjectURL(blob);
+    const link = el("a");
+    link.href = url;
+    link.download = artifact.path.split("/").pop() || "artifact";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    notice(error.message);
+  }
+}
+function kindChanged() {
+  const kind = $("task-kind").value;
+  const isText = textKinds.has(kind);
+  const input = $("task-input");
+  if (
+    input.value.trim() === "{}" &&
+    ["research.fetch", "browser.inspect"].includes(kind)
+  )
+    input.value = JSON.stringify(
+      { url: "https://<allowed-host>/<path>" },
+      null,
+      2,
+    );
+  if (input.value.trim() === "{}" && kind === "document.extract")
+    input.value = JSON.stringify(
+      { source_id: "<configured-source-id>" },
+      null,
+      2,
+    );
+  $("task-text").hidden = !isText;
+  document.querySelector("label[for=task-text]").hidden = !isText;
+  $("create-form").querySelector("details").open = !isText;
+  $("create-form").querySelector(".hint").textContent =
+    descriptions[kind] || "输入格式由所选能力定义。";
+}
+function openCreate() {
+  createDependencies = [];
+  if (!token) {
+    $("token").focus();
+    notice("先输入本机令牌连接控制台。");
+    return;
+  }
+  const select = $("task-kind");
+  select.replaceChildren();
+  for (const capability of snapshot.capabilities) {
+    const option = el(
+      "option",
+      "",
+      capability.name + (capability.available ? "" : " · 暂不可用"),
+    );
+    option.value = capability.name;
+    select.append(option);
+  }
+  createKey = "dashboard:" + crypto.randomUUID();
+  kindChanged();
+  $("create-dialog").showModal();
+}
+$("task-kind").addEventListener("change", () => {
+  $("task-input").value = "{}";
+  createDependencies = [];
+  kindChanged();
+});
+$("unlock-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  sessionGeneration++;
+  token = $("token").value.trim();
+  $("token").value = "";
+  notice("");
+  await refresh();
+});
+$("lock").addEventListener("click", lock);
+$("lock-mobile").addEventListener("click", lock);
+$("refresh").addEventListener("click", refresh);
+$("create").addEventListener("click", openCreate);
+document
+  .querySelectorAll("[data-view]")
+  .forEach((node) =>
+    node.addEventListener("click", () => switchView(node.dataset.view)),
+  );
+document
+  .querySelectorAll("[data-close]")
+  .forEach((node) =>
+    node.addEventListener("click", () => $(node.dataset.close).close()),
+  );
+$("create-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  let input;
+  try {
+    input = JSON.parse($("task-input").value);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new Error();
+  } catch {
+    notice("任务输入必须是 JSON 对象。");
+    return;
+  }
+  if (textKinds.has($("task-kind").value)) {
+    if ($("task-text").value.trim()) input.text = $("task-text").value.trim();
+    if (!input.title) input.title = $("task-title").value.trim();
+  }
+  const submit = event.submitter;
+  submit.disabled = true;
+  const ok = await mutate("/api/tasks", {
+    kind: $("task-kind").value,
+    title: $("task-title").value.trim(),
+    input,
+    source_key: createKey,
+    requested_level: Number($("task-level").value),
+    dependencies: createDependencies,
+    priority: 50,
+    category: "manual",
+  });
+  submit.disabled = false;
+  if (ok) {
+    $("create-dialog").close();
+    $("task-title").value = "";
+    $("task-text").value = "";
+    $("task-input").value = "{}";
+    switchView("tasks");
+  }
+});
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 5000);

@@ -1,0 +1,92 @@
+# Atrium Agent
+
+[中文](README.md) | English
+
+Atrium Agent is a local task control service separate from Core. It observes explicitly configured context files and authorized Atrium MCP data, persists work, execution, approvals and artifacts in private SQLite, and provides an authenticated local operations console.
+
+## Current boundary
+
+This branch is under implementation and acceptance. It is not a completed autonomous steward. Implemented components include the ledger, dependency graph, bounded concurrency, leases/retries, human approval, private console, file perception, scoped MCP and draft/planning adapter protocols. Allowlisted HTTPS research, isolated browser reading and Atrium document parsers are integrated; the acceptance records in this directory define their scope. Live model, notification and deployment states are recorded separately.
+
+Model plans cannot grant permissions. Current model executors have no arbitrary shell, implicit MCP, user extensions or signed-in browser sessions. `delivery.review` approves local artifact delivery; it does not send email, publish a website or modify Core. Real external effects require separately controlled adapters and acceptance tests.
+
+## Build and start
+
+Use the Go version required by this repository and Node 22.19+ (Node 24+ remains recommended for the overall repository).
+
+```sh
+make build-agent
+cd adapters/agent
+npm ci
+npm test
+cd ../..
+python3 scripts/agent/doctor.py
+./bin/atrium-agent init --data-dir /path/to/private/agent --config /path/to/private/agent/config.json
+./bin/atrium-agent serve --config /path/to/private/agent/config.json
+```
+
+Initialization refuses to overwrite configuration. The state directory must be 0700; the database and `dashboard.token` must be 0600. The console defaults to `http://127.0.0.1:8790`. Enter the local token after opening it. The browser keeps it in memory, never in URLs, localStorage or sessionStorage. Locking removes private content. API requests without the credential receive 401.
+
+Use [`deploy/agent/config.example.json`](../../deploy/agent/config.example.json) as a reference. Paths must be absolute; example placeholders are not runnable. Never commit real configuration, tokens, model credentials or household artifacts.
+
+## Perception, planning and execution
+
+`sources` lists operator-selected text files; it does not recursively scan home directories. Reads are capped at 64 KiB and reject source-file symlinks. A content digest supplies the idempotency identity, so repeated observations do not create duplicate tasks. Priority comes from source configuration. `context.digest` extracts open Markdown items and saves a result with the source digest.
+
+`mcp_config` references an existing private `home-mcp` configuration. The service reuses the MCP SDK and Core integration principal to read home status, authorized family members and up to 10 archive search results. Missing permission remains unavailable; permissions are never elevated. Observation clocks and temporary query references are excluded from change identity. Household data stays in private local state, outside public logs.
+
+With `model_plans` enabled, file context can produce up to eight topologically ordered subtasks. Models can select only host-allowed tools. Subtasks start after their parent plan succeeds. Proposals are persisted before child creation and reused on retry. Independent subtasks run in the bounded worker pool.
+
+L1–L5 represents the task's degree of independent completion, capped by capability policy. L5 never authorizes sensitive effects. External or sensitive capabilities enter Outbox, with approval bound to exact parameters, policy and expiry. Sources, model text and web pages cannot approve themselves.
+
+## Tools and models
+
+- `context.digest`: extract open items from supplied text and write a verified artifact.
+- `repo.inspect`: execute a fixed read-only Git status command in the configured workspace.
+- `atrium.snapshot`: read context through the existing permission-filtered MCP.
+- `document.draft`: generate a draft through the configured Pi or Codex adapter.
+- `task.plan`: generate and persist a bounded task graph.
+- `research.fetch`: fetch bounded HTTPS content from exact allowed hosts, rejecting private and reserved addresses.
+- `browser.inspect`: fetch under the same restrictions, then extract text in isolated Chromium with scripts and network disabled.
+- `document.extract`: read operator-configured source IDs for TXT/Markdown/CSV/DOCX/XLSX; PDF requires a separately installed Atrium native parser helper.
+- `delivery.review`: verify an approved artifact hash and create a local delivery receipt.
+
+Model settings are injected into a separate process from a 0600 JSON environment file. Variables and Pi/Codex/Superagent setup are documented in the [adapter guide](../../adapters/agent/README.en.md). Processes have timeout and output caps; cancellation terminates the process group. Chat-session connector permissions are not automatically available to the daemon.
+
+`model_data_policy` defaults to `approval`: `task.plan` and `document.draft` enter Outbox before calling an external model. Consent shows the primary model and optional Superagent recipient, exact input, dependency results and hashes; unfinished dependencies defer consent. Changed parameters, dependency results or policy invalidate prior authorization. `operator-approved` applies only to explicitly authorized model/data scopes; it does not disable every human gate. Restart after changing model configuration or adapter code.
+
+Hourly execution limits are enforced transactionally and survive restart. Defaults are 24 attempts/hour, two workers and 120 seconds/task. Pi has an output-token cap. A hard Codex CLI token cap has not been verified; only time, output-byte and attempt limits are promised. Unknown cost is not reported as zero. `max_storage_mb` defaults to 1024 MiB across the database, WAL, artifacts, plans and logs. Exceeding it stops new perception and tool execution. It is an admission guard, not a hard disk quota: concurrent writes and ledger metadata can overshoot. Active tasks are capped at 2000; terminal history remains available through pagination. Service logs rotate at 10 MiB, with up to three old files retained for seven days.
+
+## Human approval and console
+
+The console includes Inbox, Outbox, tasks, runs, events, capabilities and artifacts. It supports task creation, cancellation, retry, approval/rejection, paginated history and artifact downloads. Task lease tokens are never sent to the browser. Downloads verify manifest size and SHA-256 and cannot read arbitrary file paths.
+
+After `document.draft` succeeds, periodic reconciliation creates a local delivery review. On macOS, `desktop_notifications: true` enables system notifications containing only a pending-decision count. Whether a banner appears depends on macOS notification settings. Outbox remains the authoritative decision record.
+
+## Background service and migration
+
+macOS uses a separate LaunchAgent without replacing Core:
+
+```sh
+python3 deploy/agent/install-launchd.py \
+  --binary /path/to/release/atrium-agent \
+  --config /path/to/private/agent/config.json \
+  --log-dir /path/to/private/agent/logs
+```
+
+The installer refuses to replace an existing service with the same label. The Linux user-service template is [`deploy/agent/atrium-agent.service`](../../deploy/agent/atrium-agent.service); adjust installation paths. Pin runtime paths to a release directory. On migration, reinstall locked Node dependencies, update paths and local credential references; do not copy a source machine's login authentication as authorization for another host.
+
+Use the [backup and restore tool](backup.en.md) for an online consistent SQLite snapshot, artifacts/plans and hash verification. Credentials and logs are excluded by default; configuration is saved separately as a sanitized template. Restore only targets a new directory. Never copy a live `.db` alone, as WAL transactions may be missing. Reconfigure local credentials and authorization after restore; never overwrite the Core database.
+
+## Verification
+
+```sh
+make test-agent
+python3 scripts/agent/e2e.py --binary /absolute/path/to/bin/atrium-agent
+```
+
+The end-to-end script uses synthetic data, real processes and HTTP to check discovery, deduplication, artifact hashes, authentication, approval gating, restart recovery, tamper rejection and local delivery. It does not validate real external publishing or replace 24-hour or longer observation.
+
+See the [browser guide](browser.en.md) for configuration and network limits. If a proxy supplies synthetic DNS answers, `research_ips` may contain operator-verified public addresses only; HTTPS hostname verification remains enabled. Update configuration and restart when a pin expires instead of allowing private networks.
+
+Related: [acceptance record](acceptance.en.md), [fixed-commit releases](../../deploy/agent/release.en.md), [ecosystem research](../research/2026-11-06-agent-ecosystem.en.md), [local capabilities](capabilities.en.md), [implementation plan](../plans/2026-11-06-atrium-agent.md).

@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-06",
+  "input_url": "https://github.com/badlogic/pi-mono",
+  "summary": "Inspected public page: GitHub - earendil-works/pi: AI agent toolkit: unified LLM API, agent loop, TUI, coding agent CLI \u00b7 GitHub",
+  "data": {
+    "url": "https://github.com/earendil-works/pi",
+    "title": "GitHub - earendil-works/pi: AI agent toolkit: unified LLM API, agent loop, TUI, coding agent CLI \u00b7 GitHub",
+    "characters": 12260,
+    "truncated": false,
+    "scripts_enabled": false,
+    "renderer_offline": true,
+    "chromium_sandbox": true,
+    "network_policy": "allowlisted_https_pinned_dns"
+  },
+  "source_type": "public_github_project",
+  "private_data_used": false,
+  "auth_or_cookies_forwarded": false,
+  "pin_provenance": {
+    "source": "https://dns.google/resolve?name=github.com&type=A",
+    "observed_ip": "172.182.252.133",
+    "observed_ttl_seconds": 60,
+    "note": "Historical test evidence only; refresh operator-approved pins before reuse."
+  }
+}

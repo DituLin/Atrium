@@ -74,6 +74,12 @@ Core owns durable material, household-scoped authorization, background tasks and
 
 SQLite, indexes, original buffers and caches reside on the local disk; SQLite is not placed on SMB. NAS photo/video directories stay read-only, while legacy family-record JSON export uses a separate writable directory. Host operational backups and legacy exports do not replace T16 complete archive backup and recovery.
 
+## Atrium Agent (implementation and acceptance in progress)
+
+A separate [Atrium Agent service](docs/agent/README.en.md) adds a private task ledger, L1–L5 policy, dependency graphs and parallel workers, Inbox/Outbox, authenticated console, artifact verification, retries and recovery. It reuses existing MCP and document parsers, generates plans/drafts through bounded Pi/Codex adapters, and reads explicitly allowed public web sources.
+
+Model data sharing enters Outbox by default. External sending and publishing are not implemented. Real Core authorization, model-account availability and long-duration acceptance are tracked separately; code or synthetic test success does not establish complete autonomous-steward delivery. Build with `make build-agent`; configuration and evidence are linked from the service guide.
+
 ## Development quick start
 
 Requires Go 1.25+ and Node 24+; the Node development mock uses native TypeScript type stripping.

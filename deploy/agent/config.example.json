@@ -1,0 +1,36 @@
+{
+  "data_dir": "/path/to/private/atrium-agent",
+  "listen": "127.0.0.1:8790",
+  "workspace": "/path/to/Atrium",
+  "sources": [
+    {
+      "name": "personal-priorities",
+      "path": "/path/to/private/context.md",
+      "priority": 75
+    }
+  ],
+  "workers": 2,
+  "poll_seconds": 300,
+  "task_timeout_seconds": 120,
+  "max_tasks_per_hour": 24,
+  "node_path": "/path/to/node",
+  "adapter_path": "/path/to/Atrium/adapters/agent/run.mjs",
+  "model_env_file": "/path/to/private/model-env.json",
+  "mcp_config": "",
+  "perceive_atrium": false,
+  "model_plans": false,
+  "max_storage_mb": 1024,
+  "model_data_policy": "approval",
+  "desktop_notifications": false,
+  "document_sources": {
+    "project-guide": "/path/to/Atrium/README.md"
+  },
+  "research_hosts": [
+    "raw.githubusercontent.com",
+    "github.com"
+  ],
+  "research_ips": {},
+  "native_parser_path": "",
+  "browser_adapter_path": "/path/to/release/adapters/agent/browser.mjs",
+  "browser_channel": "chrome"
+}

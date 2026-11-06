@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Atrium Agent · 任务控制台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="/"
+          ><span class="brand-mark">A</span
+          ><span>ATRIUM<small>AGENT OPERATIONS</small></span></a
+        >
+        <div class="side-label">工作空间 / WORKSPACE</div>
+        <nav aria-label="控制台导航">
+          <button data-view="overview" class="nav-item active">
+            ◈ <span>总览</span><small>Overview</small></button
+          ><button data-view="inbox" class="nav-item">
+            ↓ <span>收件箱</span><small>Inbox</small></button
+          ><button data-view="outbox" class="nav-item">
+            ↗ <span>待确认</span><small>Outbox</small
+            ><b id="nav-outbox">0</b></button
+          ><button data-view="tasks" class="nav-item">
+            ☷ <span>任务中心</span><small>Tasks</small></button
+          ><button data-view="audit" class="nav-item">
+            ≋ <span>执行记录</span><small>Audit</small></button
+          ><button data-view="capabilities" class="nav-item">
+            ⌘ <span>工具能力</span><small>Tools</small>
+          </button>
+        </nav>
+        <div class="side-footer">
+          <span class="signal"></span> LOCAL CONTROL PLANE
+          <p>由你决定目标与关键行动。<br />Agent 持续推进其余工作。</p>
+          <button id="lock" class="quiet">锁定控制台 / Lock</button>
+        </div>
+      </aside>
+      <main>
+        <header class="topbar">
+          <span>PERSONAL INTELLIGENCE / <strong>控制中心</strong></span>
+          <div class="topbar-controls">
+            <div id="connection" class="connection">● 未连接</div>
+            <button id="lock-mobile" class="quiet" aria-label="锁定控制台">
+              锁定
+            </button>
+          </div>
+        </header>
+        <section class="heading">
+          <div>
+            <div class="eyebrow">AUTONOMY, WITH INTENTION</div>
+            <h1 id="view-title">让事情，持续向前。</h1>
+            <p id="view-description">
+              发现线索、推进任务，在关键时刻交由你决定。
+            </p>
+          </div>
+          <div class="header-actions">
+            <button id="refresh" class="secondary">↻ 刷新</button
+            ><button id="create" class="primary">＋ 新建任务</button>
+          </div>
+        </section>
+        <div id="notice" class="notice" role="status" hidden></div>
+        <section id="unlock-panel" class="unlock panel">
+          <div>
+            <div class="eyebrow">PRIVATE WORKSPACE</div>
+            <h2>连接你的 Atrium Agent</h2>
+            <p>
+              输入本机控制台令牌。令牌只保存在此页面内存中，刷新或锁定后清除。
+            </p>
+          </div>
+          <form id="unlock-form">
+            <label for="token">控制台令牌 / Access token</label>
+            <div class="input-row">
+              <input
+                id="token"
+                type="password"
+                autocomplete="off"
+                required
+                placeholder="输入访问令牌"
+              /><button class="primary" type="submit">连接 →</button>
+            </div>
+          </form>
+        </section>
+        <div id="workspace" hidden>
+          <section id="metrics" class="metrics"></section>
+          <section id="content"></section>
+        </div>
+        <footer class="main-footer">
+          <span>ATRIUM AGENT</span
+          ><span id="last-updated">等待连接 · Awaiting connection</span
+          ><span>人类掌握最终决定权</span>
+        </footer>
+      </main>
+    </div>
+    <dialog id="detail-dialog">
+      <div class="dialog-header">
+        <h2 id="detail-title">任务详情</h2>
+        <button class="close" data-close="detail-dialog" aria-label="关闭">
+          ×
+        </button>
+      </div>
+      <div id="detail-body"></div>
+    </dialog>
+    <dialog id="create-dialog">
+      <form id="create-form">
+        <div class="dialog-header">
+          <h2>新建任务 <small>New task</small></h2>
+          <button
+            type="button"
+            class="close"
+            data-close="create-dialog"
+            aria-label="关闭"
+          >
+            ×
+          </button>
+        </div>
+        <label for="task-title">任务名称 / Title</label
+        ><input
+          id="task-title"
+          required
+          maxlength="500"
+          placeholder="描述希望完成的工作"
+        />
+        <div class="form-grid">
+          <div>
+            <label for="task-kind">执行能力 / Capability</label
+            ><select id="task-kind" required></select>
+          </div>
+          <div>
+            <label for="task-level">自主等级 / Level</label
+            ><select id="task-level">
+              <option value="0">按能力自动判断</option>
+              <option value="1">L1 理解与整理</option>
+              <option value="2">L2 分析与建议</option>
+              <option value="3">L3 中间成果</option>
+              <option value="4">L4 关键确认</option>
+              <option value="5">L5 自主交付</option>
+            </select>
+          </div>
+        </div>
+        <label for="task-text">工作说明 / Instructions</label
+        ><textarea
+          id="task-text"
+          rows="5"
+          placeholder="描述目标、背景、资料与希望得到的成果。"
+        ></textarea>
+        <details>
+          <summary>高级输入 / Advanced JSON</summary>
+          <label for="task-input">补充输入字段 / Additional fields</label
+          ><textarea id="task-input" rows="5" spellcheck="false">{}</textarea>
+        </details>
+        <p class="hint">
+          输入格式由所选能力定义。权限策略决定最终等级和是否需要确认。
+        </p>
+        <div class="dialog-actions">
+          <button type="button" class="secondary" data-close="create-dialog">
+            取消</button
+          ><button type="submit" class="primary">加入任务中心 →</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

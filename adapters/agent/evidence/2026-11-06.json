@@ -1,0 +1,100 @@
+{
+  "date": "2026-11-06",
+  "timezone": "Asia/Singapore",
+  "synthetic_only": true,
+  "dependencies": {
+    "pi": "1.5.0",
+    "safety-agent": "0.1.7",
+    "codex_cli": "0.163.0-alpha.11.1",
+    "playwright": "1.63.0"
+  },
+  "tests": {
+    "command": "npm test",
+    "passed": 21,
+    "failed": 0,
+    "coverage": [
+      "actual Pi SDK with local synthetic SSE provider",
+      "empty tools and no project context discovery",
+      "token cap",
+      "strict plan input schemas and bounded topological DAG",
+      "sanitized errors",
+      "truncation rejection",
+      "hard timeout",
+      "actual Superagent SDK with mocked HTTP",
+      "Codex protocol/sandbox/environment flags",
+      "unexpected tool event rejection"
+    ]
+  },
+  "live": {
+    "pi_deepseek": {
+      "status": "blocked",
+      "model": "deepseek-v4-flash",
+      "adapter_error": "model_failed",
+      "independent_service_http_status": 402
+    },
+    "superagent": {
+      "status": "unavailable",
+      "reason": "SUPERAGENT_API_KEY not configured"
+    },
+    "codex": {
+      "status": "passed",
+      "mode": "draft",
+      "model": "gpt-6-luna",
+      "exit_code": 0,
+      "text": "ATRIUM_CODEX_ADAPTER_VERIFIED",
+      "usage": {
+        "input": 7207,
+        "output": 13,
+        "totalTokens": 7220,
+        "cost": null,
+        "costKnown": false,
+        "outputTokenLimitEnforced": false
+      },
+      "safety": "disabled"
+    }
+  },
+  "limits": [
+    "No proof of long-duration service stability",
+    "No live Pi cloud success while DeepSeek returns 402",
+    "No live Superagent guard call without explicit key",
+    "Codex path has hard time/output-byte limits but no verified hard model output-token limit"
+  ],
+  "dependency_audit": {
+    "command": "npm audit --omit=dev --json",
+    "exit_code": 0,
+    "reported_vulnerabilities": 0,
+    "scope": "registry advisories only; not a security audit"
+  },
+  "followup_validation": {
+    "command": "npm test",
+    "passed": 36,
+    "failed": 0,
+    "skipped": 1,
+    "skip": "Optional real browser test requires explicit opt-in; browser agent owns its live verification",
+    "changes": [
+      "Added research.fetch/browser.inspect HTTPS URL inputs and document.extract registered source IDs",
+      "Enforced supplied capability availability, exact hosts and document inventory",
+      "Preserved topological DAG and prohibition on model-created approvals",
+      "Fixed detached Codex subprocess leak",
+      "Verified host SIGKILL and standalone SIGTERM/SIGINT leave no Codex fixture child",
+      "Verified explicit CODEX_HOME works without parent HOME"
+    ],
+    "dependency_audit": {
+      "exit_code": 0,
+      "reported_vulnerabilities": 0
+    }
+  },
+  "final_regression": {
+    "reported_by": "root integration agent",
+    "command": "ATRIUM_BROWSER_E2E=1 ATRIUM_BROWSER_CHANNEL=chrome npm test",
+    "passed": 37,
+    "failed": 0,
+    "skipped": 0,
+    "coverage": [
+      "Actual Chrome synthetic browser integration",
+      "Host SIGKILL and standalone SIGTERM/SIGINT Codex child cleanup",
+      "Event-driven startup readiness with deliberately delayed fixture"
+    ],
+    "note": "Final integration run; earlier test counts retained as historical evidence."
+  }
+}

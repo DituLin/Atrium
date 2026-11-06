@@ -56,3 +56,11 @@ android-tv/local.properties
 android-tv/*.local.properties
 *.jks
 *.keystore
+
+# Atrium Agent adapters and local verification
+adapters/agent/node_modules/
+.agent-local/
+
+# Python caches
+__pycache__/
+*.pyc

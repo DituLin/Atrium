@@ -1,0 +1,92 @@
+# Atrium Agent
+
+中文 | [English](README.en.md)
+
+Atrium Agent 是独立于 Core 的本地任务控制服务。它从明确配置的上下文文件和授权 Atrium MCP 读取信息，在私有 SQLite 中保存事项、执行、批准和产物，并提供受鉴权保护的本机监控台。
+
+## 当前边界
+
+此分支正在建设和验收中，不能把它理解为已经完成全部自主管家能力。已经实现任务账本、依赖任务图、有限并发、租约与重试、人工确认、私有看板、文件感知、受限 MCP、文档草稿和计划适配协议。已接入白名单 HTTPS 检索、隔离浏览器读取及 Atrium 文档解析器；具体范围见本目录的验收记录。实际模型、通知和部署状态也分别记录。
+
+模型给出的计划不能授予权限。现有模型执行器没有任意 shell、隐式 MCP、用户扩展或浏览器登录会话。`delivery.review` 确认的是本地成果交付，不会发送邮件、发布网页或修改 Core。真实对外操作需要单独实现受控适配器和相应验收。
+
+## 构建和启动
+
+需要仓库要求的 Go 版本以及 Node 22.19+（仓库整体开发仍建议 Node 24+）。
+
+```sh
+make build-agent
+cd adapters/agent
+npm ci
+npm test
+cd ../..
+python3 scripts/agent/doctor.py
+./bin/atrium-agent init --data-dir /path/to/private/agent --config /path/to/private/agent/config.json
+./bin/atrium-agent serve --config /path/to/private/agent/config.json
+```
+
+初始化拒绝覆盖已有配置。状态目录必须为 0700，数据库和 `dashboard.token` 为 0600。默认控制台为 `http://127.0.0.1:8790`；打开后输入本地 token，浏览器仅在内存中使用它，不写 URL、localStorage 或 sessionStorage。锁定按钮会移除私有内容。没有 token 的 API 请求返回 401。
+
+以 [`deploy/agent/config.example.json`](../../deploy/agent/config.example.json) 为配置参考。路径必须为绝对路径；示例占位路径不能直接运行。不要把真实配置、token、模型凭据或家庭产物提交到 Git。
+
+## 感知、计划和执行
+
+`sources` 是操作员明确选定的文本文件列表，不递归扫描家庭目录。读取上限为 64 KiB，不接受源文件符号链接。内容摘要形成幂等身份，重复观察不会重复建立任务。优先级来自源配置；`context.digest` 提取未完成 Markdown 待办，保存带来源摘要的结果。
+
+`mcp_config` 引用已有 `home-mcp` 私有配置。服务复用现有 MCP SDK 和 Core integration principal，读取家庭状态、获授权家庭成员及最多 10 条档案检索结果；缺少权限保留 unavailable，不提升权限。观察时钟和临时查询引用不进入变化身份。家庭资料保留在本地私有状态中，不写公共日志。
+
+启用 `model_plans` 后，文件上下文可产生最多 8 个有序依赖子任务。模型只能选择宿主允许的工具；主任务成功后才开始子任务。计划先持久化，再创建子任务；重试复用同一份计划。独立子任务由有界 worker 并行推进。
+
+L1–L5 表示当前任务的自主完成程度，实际等级受到能力上限限制；L5 不代表敏感操作权限。外部或敏感能力必须进入 Outbox，确认绑定准确参数、策略版本和期限。待办来源、模型文字和网页不能批准自己。
+
+## 工具与模型
+
+- `context.digest`：从提供的文本整理待办并写入可核验产物。
+- `repo.inspect`：在固定工作区执行固定的只读 Git 状态查询。
+- `atrium.snapshot`：通过现有权限过滤的 MCP 读取上下文。
+- `document.draft`：通过配置的 Pi 或 Codex 适配器生成草稿。
+- `task.plan`：生成并持久化受限任务图。
+- `research.fetch`：从精确主机白名单获取有界 HTTPS 内容，拒绝私有与保留地址。
+- `browser.inspect`：取得同样受限的网页后，在禁用脚本、禁止网络的隔离 Chromium 中提取文本。
+- `document.extract`：按操作员配置的源 ID 读取 TXT/Markdown/CSV/DOCX/XLSX；PDF 需要独立安装 Atrium 原生解析助手。
+- `delivery.review`：批准后核对原产物哈希，生成本地交付回执。
+
+模型配置只通过一个 0600 JSON 环境文件注入到单独子进程；可用变量和 Pi/Codex/Superagent 配置见[适配器说明](../../adapters/agent/README.md)。进程有时间与输出上限，取消会终止进程组。不要把当前聊天中的连接器权限当作后台服务自动拥有的权限。
+
+`model_data_policy` 默认 `approval`：`task.plan` 与 `document.draft` 在调用外部模型前进入 Outbox。确认显示主模型与可选 Superagent 接收方、准确输入、依赖成果及其哈希；依赖未完成时不会提前申请确认。参数、依赖成果或配置策略变化会使原授权失效。`operator-approved` 只适用于操作员已明确授权的模型与数据范围，不是关闭所有人工确认。模型配置或适配器更新后须重启服务。
+
+每小时执行次数在数据库事务中限制，并在重启后保留；默认 24 次、2 个 worker、单任务 120 秒。Pi 有输出 token 上限；Codex CLI 的硬 token 上限未获验证，只承诺超时、输出字节和执行次数限制。费用未知时不报告为零。`max_storage_mb` 默认 1024 MiB，按数据库、WAL、产物、计划与日志统计，超限停止新感知和工具执行；它是准入保护，不是严格磁盘配额，并发写入及账本元数据可能小幅超出。活动任务最多 2000 个，终态任务保留并分页查询。服务日志轮转为单文件 10 MiB、最多 3 个旧文件、保留 7 天。
+
+## 人工确认和看板
+
+看板包含 Inbox、Outbox、任务、运行记录、事件、能力和产物。支持创建任务、取消、重试、批准、拒绝、历史分页及产物下载。任务 lease token 不提供给浏览器。产物下载按已登记 manifest 校验大小及 SHA-256，不接受任意文件路径。
+
+`document.draft` 完成后，周期性对账生成本地交付确认。macOS 可通过 `desktop_notifications: true` 启用系统通知，通知仅包含待决策数量，不包含私人事项正文。系统是否展示横幅取决于 macOS 通知设置；看板 Outbox 始终是决策事实来源。
+
+## 常驻和迁移
+
+macOS 使用独立 LaunchAgent，不替换 Core：
+
+```sh
+python3 deploy/agent/install-launchd.py \
+  --binary /path/to/release/atrium-agent \
+  --config /path/to/private/agent/config.json \
+  --log-dir /path/to/private/agent/logs
+```
+
+安装器拒绝覆盖已有同名服务。Linux 用户服务模板见 [`deploy/agent/atrium-agent.service`](../../deploy/agent/atrium-agent.service)，需要按实际安装位置修改。运行路径应固定到版本目录；迁移时重新安装锁定的 Node 依赖、调整路径和本机凭据引用，不复制源机器的登录认证来冒充新机器授权。
+
+使用[备份与恢复工具](backup.md)获得在线 SQLite 一致快照、产物和计划，并校验哈希。默认排除凭据和日志，配置另以脱敏模板保存；恢复只允许新目录。不要直接复制运行中的 `.db` 文件，它可能漏掉 WAL。恢复后重新配置本机凭据与授权，不覆盖 Core 数据库。
+
+## 验证
+
+```sh
+make test-agent
+python3 scripts/agent/e2e.py --binary /absolute/path/to/bin/atrium-agent
+```
+
+端到端脚本只使用合成资料，启动真实进程和 HTTP 服务，验证感知、去重、产物哈希、鉴权、批准门控、重启恢复、篡改拒绝和本地交付。它不代表真实外部发布验收，也不能代替 24 小时或更长运行观察。
+
+浏览器配置及网络限制见[浏览器说明](browser.md)，主机出现代理合成 DNS 时，`research_ips` 只允许操作员核实过的公网地址，仍验证 HTTPS 主机名；地址失效应更新配置并重启，不能放开私网访问。
+
+相关材料：[验收记录](acceptance.md)、[固定提交发布](../../deploy/agent/release.md)、[生态调研](../research/2026-11-06-agent-ecosystem.md)、[本机能力发现](capabilities.md)、[实施计划](../plans/2026-11-06-atrium-agent.md)。
