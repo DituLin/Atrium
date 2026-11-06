@@ -30,18 +30,33 @@ const bodyLimit = 256 * 1024
 const artifactLimit = 16 * 1024 * 1024
 
 type server struct {
-	store       *agentcore.Store
-	token       string
-	artifactDir string
+	store             *agentcore.Store
+	token             string
+	artifactDir       string
+	runnerEnvironment func(context.Context) agentcore.RunnerEnvironmentStatus
 }
 
 // New returns a handler. Its listener MUST bind only to loopback. All API requests
 // require the bearer credential; browser mutations additionally require an exact
 // Origin match. The credential is never embedded in public assets or URLs.
-func New(store *agentcore.Store, token, artifactDir string) http.Handler {
+func New(store *agentcore.Store, token, artifactDir string, options ...Option) http.Handler {
 	s := &server{store: store, token: token, artifactDir: artifactDir}
+	for _, option := range options {
+		if option != nil {
+			option(s)
+		}
+	}
 	return http.HandlerFunc(s.serve)
 }
+
+// Option configures a trusted read-only metadata provider; no request can select
+// files, commands or a runner root through this interface.
+type Option func(*server)
+
+func WithRunnerEnvironment(provider func(context.Context) agentcore.RunnerEnvironmentStatus) Option {
+	return func(s *server) { s.runnerEnvironment = provider }
+}
+
 func respond(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -125,7 +140,11 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			storeError(w, err)
 			return
 		}
-		respond(w, 200, map[string]any{"capability_health": capabilities, "observation_report": observations})
+		runner := agentcore.RunnerEnvironmentStatus{State: "unconfigured", Reason: "runner_unconfigured", CheckedAt: time.Now().UTC()}
+		if s.runnerEnvironment != nil {
+			runner = s.runnerEnvironment(ctx)
+		}
+		respond(w, 200, map[string]any{"capability_health": capabilities, "observation_report": observations, "runner_environment": runner})
 	case r.Method == "GET" && r.URL.Path == "/api/snapshot":
 		snap, err := s.store.Snapshot(r.Context())
 		if err != nil {

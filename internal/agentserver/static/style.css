@@ -918,3 +918,6 @@ summary {
 .capability-evidence .observation-facts { grid-template-columns:1fr; padding:10px 0; gap:12px; }
 .capability-evidence .observation-fact dd { font-size:11px; }
 .capability-evidence .detail-section p { overflow-wrap:anywhere; }
+
+.runner-environment { margin-bottom: 24px; }
+.runner-version { overflow-wrap: anywhere; }

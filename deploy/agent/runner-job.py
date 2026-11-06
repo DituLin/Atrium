@@ -191,6 +191,31 @@ def acquire_lock(root, wait_seconds=0):
     return lock
 
 
+def check_service_start(root):
+    # Recovery must remain available; only admission of new runs uses this gate.
+    try:
+        with r.parent_fd(root / 'service/state.json') as (fd, name):
+            r.file_leaf(fd, name)
+            opened = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(opened, 'rb') as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+                    raise ControllerError('invalid_service_state')
+                raw = stream.read(16385)
+    except FileNotFoundError:
+        return  # Compatible with an installed runner before lifecycle support.
+    except (OSError, ValueError) as exc:
+        raise ControllerError('invalid_service_state') from exc
+    try:
+        value = decode(raw)
+        if len(raw) > 16384 or not isinstance(value, dict) or value.get('schema') != 1 or type(value.get('start_pending')) is not bool:
+            raise ControllerError('invalid_service_state')
+    except (ControllerError, ValueError) as exc:
+        raise ControllerError('invalid_service_state') from exc
+    if value['start_pending']:
+        raise ControllerError('startup_pending')
+
+
 def prune_records(root,now=None):
     now=time.time() if now is None else now
     directory=root/'jobs'
@@ -642,6 +667,7 @@ def main():
         elif request['operation']=='recover':
             result = recover(root,request,lock_fd)
         else:
+            check_service_start(root)
             result = parent_run(root,request,lock_fd,raw)
         try:
             sys.stdout.write(json.dumps(result,separators=(',',':'))+'\n')

@@ -17,7 +17,7 @@ python3 scripts/agent/runner-canary.py --root /absolute/private/agent-runner
 python3 deploy/agent/runner.py stop --root /absolute/private/agent-runner
 ```
 
-The parent directory must exist. The script creates a `0700` root; an existing directory must have its ownership marker or installation refuses to overwrite it. Parent paths are opened with no-follow directory descriptors; existing output leaves must be regular files. Metadata and archives use private atomic writes; synthetic host secrets use unique exclusive creation. Loader and canary entry points verify root ownership/mode, the regular ownership marker, matching repository dependency lock, and installed file hashes before network or VM work. These controls prevent accidental or planted link targets; they do not claim a sandbox against an attacker controlling the same host account. `install` does not start a VM; `start` does not run tasks; `pull` downloads the pinned Go image separately. No login service is installed and no other Docker instance is deleted. Do not expose these operator commands as arbitrary model shell tools.
+The parent directory must exist. The script creates a `0700` root; an existing directory must have its ownership marker or installation refuses to overwrite it. Parent paths are opened with no-follow directory descriptors; existing output leaves must be regular files. Metadata and archives use private atomic writes; synthetic host secrets use unique exclusive creation. Loader and canary entry points verify root ownership/mode, the regular ownership marker, matching repository dependency lock, and installed file hashes before network or VM work. These controls prevent accidental or planted link targets; they do not claim a sandbox against an attacker controlling the same host account. `install` does not start a VM; `start` does not run tasks; `pull` downloads the pinned Go image separately. The commands above install no login service and delete no other Docker instance. Do not expose these operator commands as arbitrary model shell tools.
 
 [runner-lock.json](../../deploy/agent/runner-lock.json) pins Colima 0.10.3, Lima 2.2.1, Docker CLI 29.9.3, the Ubuntu 24.04 Colima-core 0.10.4 image SHA512, and the Linux arm64 manifest digest of Go 1.26.10-bookworm. Colima/Lima digests come from official release assets. The Docker CLI SHA256 was recorded after its first official HTTPS download; no independent signature or upstream checksum list is claimed. The Go image identity was returned by the official registry and independently computed from manifest bytes. Installation rechecks downloads and records hashes of `bin`, `share`, and configuration; subsequent commands verify them before execution. Successful Colima startup rewrites its own configuration, after which its trusted new hash is recorded. This is not a signed defense against an attacker controlling the same user account.
 
@@ -31,6 +31,25 @@ python3 deploy/agent/runner-fetch-image.py --root /absolute/private/agent-runner
 ```
 
 This fixed-purpose downloader anonymously fetches only the locked official Go manifest/config/layers on the host, verifies every SHA256 and size, and creates an OCI archive without extracting layers. It imports through the dedicated Docker socket and requires the loaded `RepoDigests` to match the original locked digest. It neither restores the host proxy in the VM nor gives task containers networking. The observed download was 287,339,888 bytes; it is cached under the private runner root. OCI metadata and blobs are capped at 32 layers, 512 MiB per blob and 2 GiB total. A registry redirect must remain HTTPS and does not receive the anonymous authorization header.
+
+## Recovery and monitoring after login
+
+After installation, initial startup and image import, optionally install the user login service:
+
+```sh
+python3 deploy/agent/install-runner-launchd.py \
+  --python /absolute/python3.12 \
+  --service /absolute/fixed-release/deploy/agent/runner-service.py \
+  --root /absolute/private/agent-runner
+```
+
+Use the resolved absolute Python executable and a service file from a fixed release. The installer exclusively creates `~/Library/LaunchAgents/com.atrium.agent-runner.plist` with mode `0600`, refusing existing files. For upgrades, unload and back up the old configuration before explicitly replacing it. The service runs after the current user logs in and checks every 60 seconds. It does not guarantee operation before login or FileVault unlock. Unload this login service before planned downtime, or its next check will start an explicitly stopped VM again.
+
+Each check verifies installed file hashes and acquires the task controller's shared lock. An already running VM receives resource, isolation, Docker and pinned-image checks only. The fixed startup command runs only when both Colima and Lima explicitly report the existing VM as `Stopped` and its disks/configuration are valid. Missing, broken, inconsistent or unknown state never triggers recreation, reset, download or image pull. Startup disables configuration saving and never re-attests the installation inventory; original hashes and isolation are checked again afterward.
+
+Startup intent is durable before spawning the CLI. A supervisor in an independent session holds the task lock; the startup CLI does not inherit it, preventing long-lived Lima processes from retaining the queue lock. The supervisor completes its bounded startup/checks if the foreground process dies. If the supervisor also stops, later checks retain unresolved intent and report `startup_unknown` even when the VM appears running. New test jobs are rejected, while exact cleanup of existing jobs remains available. An operator must confirm that the old startup process has ended before repairing state; observing a running VM alone cannot clear intent. Limits are three starts per hour, 60–900 second failure backoff, 240 seconds per start and 64 KiB combined CLI output. Atomic status files use mode `0600`, a 16 KiB limit, and only fixed codes, times and hashes. LaunchAgent does not accumulate raw CLI logs.
+
+The dashboard reads `service/status.json`; data older than 180 seconds is stale, while missing, invalid and unconfigured states are distinct. Page requests never start or probe the VM, and the recorded program hash does not continuously attest unchanged code. Ready means only that the latest environment check passed, not that business tasks, models or the whole system are healthy.
 
 ## Boundaries
 
@@ -48,3 +67,5 @@ The bounded daemon integration now requires explicit repository commits and file
 - [Lima v2.2.1](https://github.com/lima-vm/lima/releases/tag/v2.2.1), [Lima mount semantics](https://lima-vm.io/docs/config/mount/)
 - [Docker official CLI directory](https://download.docker.com/mac/static/stable/aarch64/), [none network driver](https://docs.docker.com/engine/network/drivers/none/), [resource constraints](https://docs.docker.com/engine/containers/resource_constraints/), [container command](https://docs.docker.com/reference/cli/docker/container/run/)
 - [Pinned Go image build source](https://github.com/docker-library/golang/tree/650cf2f338d22da87df8c773cfc88afa26699502/1.26/bookworm)
+
+- [Colima pinned startup flags](https://github.com/abiosoft/colima/blob/v0.10.3/cmd/start.go)

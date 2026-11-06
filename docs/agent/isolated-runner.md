@@ -17,7 +17,7 @@ python3 scripts/agent/runner-canary.py --root /absolute/private/agent-runner
 python3 deploy/agent/runner.py stop --root /absolute/private/agent-runner
 ```
 
-父目录必须存在。根目录由脚本以 `0700` 创建；已有目录必须有该执行器的归属标记，否则拒绝覆盖。父目录通过不跟随链接的目录文件描述符打开，已有输出目标必须为普通文件。元数据与归档采用私有原子写入，合成主机秘密文件采用随机名称独占创建。Loader 与 canary 在网络或 VM 操作前核验根目录所有者与权限、普通归属标记、与仓库一致的依赖锁及安装文件哈希。这些检查防止误配置或预置链接目标，不声称能对抗已经控制同一主机账户的攻击者。`install` 不启动 VM；`start` 不自动运行任务；`pull` 单独下载固定 Go 镜像。脚本不安装开机启动、不删除其他 Docker 实例。不要将这些操作员命令暴露为模型可调用的任意 shell。
+父目录必须存在。根目录由脚本以 `0700` 创建；已有目录必须有该执行器的归属标记，否则拒绝覆盖。父目录通过不跟随链接的目录文件描述符打开，已有输出目标必须为普通文件。元数据与归档采用私有原子写入，合成主机秘密文件采用随机名称独占创建。Loader 与 canary 在网络或 VM 操作前核验根目录所有者与权限、普通归属标记、与仓库一致的依赖锁及安装文件哈希。这些检查防止误配置或预置链接目标，不声称能对抗已经控制同一主机账户的攻击者。`install` 不启动 VM；`start` 不自动运行任务；`pull` 单独下载固定 Go 镜像。上述命令不安装登录服务、不删除其他 Docker 实例。不要将这些操作员命令暴露为模型可调用的任意 shell。
 
 [runner-lock.json](../../deploy/agent/runner-lock.json) 固定 Colima 0.10.3、Lima 2.2.1、Docker CLI 29.9.3、Ubuntu 24.04 Colima-core 0.10.4 镜像 SHA512 和 Go 1.26.10-bookworm 的 Linux arm64 manifest digest。Colima/Lima 的摘要来自官方发布资产；Docker CLI 的 SHA256 是从官方 HTTPS 首次下载后记录的固定值，没有声称存在独立签名或上游校验清单。Go image digest 是官方 registry 返回并独立计算核对的 manifest 身份。安装时会重新校验下载，记录 `bin`、`share` 与配置的文件哈希；后续命令在执行前校验。Colima 正常启动会重写自身配置，成功后记录新的可信配置哈希。此记录不是防御已控制同一用户账户的攻击者的签名机制。
 
@@ -31,6 +31,25 @@ python3 deploy/agent/runner-fetch-image.py --root /absolute/private/agent-runner
 ```
 
 该固定用途下载器在主机匿名获取已锁定的官方 Go manifest/config/layers，逐项核对 SHA256 与大小，不解压层文件；生成 OCI archive 后通过专用 Docker socket 导入，要求 `RepoDigests` 与原锁定摘要相符。它不会恢复 VM 的主机代理，也不会给任务容器联网。实际下载为 287,339,888 字节，缓存仅保存在私有根目录；限制最多 32 层、单 blob 512 MiB、总计 2 GiB。Registry 重定向必须保持 HTTPS，且不会继续携带匿名授权头。
+
+## 登录后的自动恢复与监测
+
+在完成安装、首次启动和镜像导入后，可单独安装用户登录服务：
+
+```sh
+python3 deploy/agent/install-runner-launchd.py \
+  --python /absolute/python3.12 \
+  --service /absolute/fixed-release/deploy/agent/runner-service.py \
+  --root /absolute/private/agent-runner
+```
+
+Python 必须使用解析链接后的绝对可执行文件路径，服务文件使用固定发布目录。安装器以 `0600` 独占创建 `~/Library/LaunchAgents/com.atrium.agent-runner.plist`，已有配置不覆盖；升级时先卸载并备份旧配置，再明确替换。它在当前用户登录后运行，每 60 秒检查一次，不提供 FileVault 解锁前或用户登录前运行的保证。停机维护前须先卸载该登录服务，否则明确停止的 VM 会被下一次检查重新启动。
+
+每次检查核验安装文件摘要，再获取与任务控制器共用的锁。已有运行中的 VM 只接受资源、隔离、Docker 和固定镜像检查；只有 Colima 与 Lima 均明确报告现存 VM 为 `Stopped`、既有磁盘和配置有效时，才执行固定启动命令。缺失、损坏、不一致或未知状态不会触发重建、重置、下载或拉取镜像。启动禁止保存配置，且不重新签认安装清单；启动后再次核验原摘要与隔离条件。
+
+启动意图在调用进程前落盘；独立会话的监督进程持有任务锁，启动 CLI 不继承该锁，避免 Lima 长期进程占住任务队列。前台进程被终止后，监督进程仍完成有界启动与检查。如果监督进程也中断，后续检查即使看到 VM 已运行，也会保留未解决的启动意图并显示 `startup_unknown`；新测试任务被拒绝，已有任务的精确清理仍可执行。操作员须先确认旧启动进程已结束，再修复状态，不能仅凭 VM 已运行而清除意图。每小时最多启动三次，失败退避 60–900 秒，单次启动最多 240 秒，CLI 合计输出最多 64 KiB。状态文件原子写入，权限 `0600`、上限 16 KiB，仅包含固定代码、时间和摘要。LaunchAgent 不积累原始 CLI 日志。
+
+看板从 `service/status.json` 只读展示状态；超过 180 秒显示过期，缺失、无效与未配置分别显示。页面请求不会启动或探测 VM，记录中的程序摘要也不等于持续验证程序未变化。就绪只表示最近一次环境检查通过，不代表业务任务、模型或整个系统健康。
 
 ## 边界
 
@@ -48,3 +67,5 @@ python3 deploy/agent/runner-fetch-image.py --root /absolute/private/agent-runner
 - [Lima v2.2.1](https://github.com/lima-vm/lima/releases/tag/v2.2.1)、[Lima 挂载语义](https://lima-vm.io/docs/config/mount/)
 - [Docker 官方 CLI 目录](https://download.docker.com/mac/static/stable/aarch64/)、[无网络驱动](https://docs.docker.com/engine/network/drivers/none/)、[资源约束](https://docs.docker.com/engine/containers/resource_constraints/)、[容器命令](https://docs.docker.com/reference/cli/docker/container/run/)
 - [Go 镜像固定构建来源](https://github.com/docker-library/golang/tree/650cf2f338d22da87df8c773cfc88afa26699502/1.26/bookworm)
+
+- [Colima 固定版本启动参数](https://github.com/abiosoft/colima/blob/v0.10.3/cmd/start.go)

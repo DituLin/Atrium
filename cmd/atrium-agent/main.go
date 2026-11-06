@@ -166,7 +166,7 @@ func serve(path string) error {
 	if err != nil {
 		return errors.New("agent listen failed")
 	}
-	handler := agentserver.New(store, token, cfg.ArtifactDir)
+	handler := agentserver.New(store, token, cfg.ArtifactDir, agentserver.WithRunnerEnvironment(engine.Tools.RunnerEnvironment))
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Resist DNS rebinding; exact listener host is the only accepted authority.
 		if !strings.EqualFold(r.Host, cfg.Listen) {

@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "date": "2026-11-07",
+  "scope": "Dedicated VM login recovery and bounded read-only dashboard monitoring; synthetic tasks only",
+  "implementation": {
+    "launch_agent": "com.atrium.agent-runner",
+    "schedule_seconds": 60,
+    "pre_login_operation": false,
+    "existing_stopped_vm_only": true,
+    "recreate_reset_or_pull": false,
+    "start_timeout_seconds": 240,
+    "cli_output_limit_bytes": 65536,
+    "starts_per_hour": 3,
+    "status_limit_bytes": 16384,
+    "status_stale_seconds": 180,
+    "future_clock_tolerance_seconds": 30,
+    "supervisor_isolated_session": true,
+    "vm_cli_inherits_task_locks": false,
+    "unresolved_start_blocks_new_jobs": true,
+    "exact_recovery_remains_available": true
+  },
+  "real_lifecycle": {
+    "initial_probe": "ready",
+    "first_restart_found": "Lima descendants inherited non-CLOEXEC lock descriptors; source-level assumption was disproved",
+    "leaked_locks_released_by": "Controlled stop of idle dedicated VM after checking no active tasks or containers",
+    "corrected_restart": {
+      "foreground_process_group_sigkill_during_start": true,
+      "detached_supervisor_completed": true,
+      "elapsed_seconds": 9.58,
+      "both_locks_reacquired": true,
+      "installed_configuration_inventory_unchanged": true,
+      "repeat_did_not_restart": true,
+      "containers_empty": true,
+      "production_task_run_counts_unchanged": true
+    }
+  },
+  "review_regressions": {
+    "missing_installer_controller_dependency": "Rejected before plist creation",
+    "guard_helper_not_connected_to_cli": "Real CLI reproduced forbidden execution; entry-point call and negative regression added"
+  },
+  "browser": {
+    "real_chrome_desktop_mobile": true,
+    "console_errors": 0,
+    "horizontal_overflow": false,
+    "stale_and_invalid_records": true,
+    "failed_request_and_lock_clear_evidence": true
+  },
+  "deployment": {
+    "status": "Awaiting fixed-commit packaging and deployment verification"
+  },
+  "limitations": [
+    "VM readiness is historical environment evidence, not overall service health",
+    "Login service does not run before user login or FileVault unlock",
+    "Unresolved supervisor interruption requires operator inspection; VM Running alone cannot clear intent",
+    "Real household access and private-model disclosure remain unapproved",
+    "No continuous 24-hour acceptance is claimed"
+  ],
+  "validation": {
+    "complete_go_suite": "passed",
+    "runtime_and_server_race": "passed; final status-reader delta separately race-tested",
+    "vet": "passed",
+    "python_runner_tests": 55,
+    "release_boundary_tests": 8,
+    "final_controller_real_cli_pending_and_malformed_rejected": true,
+    "final_controller_real_cli_recovery_preserves_unrelated_container": true,
+    "final_real_codex_vm_workflow": {
+      "successful_flow_tasks": 4,
+      "total_tasks_with_recovery": 5,
+      "total_runs_with_recovery": 5,
+      "simulated_approvals": 2,
+      "source_and_tests_unchanged": true,
+      "baseline_failed_candidate_passed": true,
+      "report_bound_to_local_delivery": true,
+      "daemon_sigkill_recovery_cleaned_owned_containers": true,
+      "cancelled_probe_not_reexecuted": true
+    }
+  }
+}

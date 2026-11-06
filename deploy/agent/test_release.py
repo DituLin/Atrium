@@ -82,7 +82,7 @@ class ReleaseTests(unittest.TestCase):
         release.copy_files(repository, output)
         # Test the actual exported entry point with its sibling imports, not the
         # source checkout. Missing controller or dependency files must fail here.
-        for entry in ('runner-job.py', 'runner.py', 'runner-fetch-image.py'):
+        for entry in ('runner-job.py', 'runner.py', 'runner-fetch-image.py', 'runner-service.py', 'install-runner-launchd.py'):
             checked = subprocess.run([sys.executable, '-B', str(output / 'deploy/agent' / entry), '--help'], cwd=output, capture_output=True)
             self.assertEqual(checked.returncode, 0, checked.stderr.decode())
         lock = json.loads((output / 'deploy/agent/runner-lock.json').read_text())

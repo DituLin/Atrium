@@ -641,7 +641,36 @@ function observationFacts(pairs) {
   }
   return list;
 }
+const runnerStateLabels = {ready:"就绪（最近记录）",starting:"启动中",stopped:"已停止",busy:"控制器忙碌",backoff:"等待重试",unavailable:"不可用",invalid:"无效或隔离验证失败",unconfigured:"未配置",missing:"尚无状态文件",stale:"状态已过期"};
+const runnerReasonLabels = {not_checked:"尚未检查",controller_busy:"控制器锁被占用",verified:"最近探测已验证",start_dispatched:"已派发固定 VM 启动操作",start_rate_limited:"启动次数达到小时上限",startup_unknown:"上次启动结果未知，需人工核对",vm_missing:"已登记 VM 不存在",vm_state_unknown:"无法确认 VM 状态",isolation_mismatch:"隔离设置不匹配",vm_disk_missing:"VM 磁盘不存在",docker_mismatch:"Docker 环境不匹配",image_unavailable:"固定镜像不可用",command_timeout:"探测命令超时",command_output_limit:"探测输出超限",command_failed:"探测命令失败",interrupted:"观察被中断",verification_failed:"环境验证失败",runner_unconfigured:"未配置隔离运行器",status_missing:"未找到服务状态记录",status_file_unsafe:"状态路径、权限或文件类型不符合要求",status_schema_invalid:"服务状态格式不符合约定",status_identity_mismatch:"状态记录不属于当前运行器根目录",status_future_observation:"观察时间超出未来时钟容差",status_stale:"最近记录超过 180 秒",status_read_failed:"无法安全读取状态文件",status_read_cancelled:"状态读取被取消",status_path_invalid:"运行器路径配置无效"};
+function renderRunnerEnvironment(content) {
+  const box=panel("隔离运行器环境", "VM SERVICE · LAST RECORDED OBSERVATION");
+  box.box.classList.add("runner-environment");
+  box.box.append(el("p","observation-note","只读展示 VM 服务最近写入的状态，不会启动或探测 VM。环境就绪记录不等于测试成功、当前策略已验证或整体服务健康。"));
+  content.append(box.box);
+  const runner=observability?.runner_environment;
+  if(!runner || typeof runner!=="object") {
+    box.box.append(empty(observabilityError ? "状态请求失败，先前的运行器就绪记录已清除。" : (observabilityLoading ? "正在读取运行器状态…" : "没有可用的运行器状态；当前就绪情况未知。")));
+    return;
+  }
+  const boolEvidence=value=>value===true?"是（记录）":value===false?"否（记录）":"未知";
+  const age=runner.age_seconds;
+  const ageLabel=typeof age!=="number"||!Number.isFinite(age)?"未知":age<0?`时钟偏差：记录晚于读取 ${Math.abs(age)} 秒`:`${observedDuration(age*1000)}（相对读取时间）`;
+  box.box.append(observationFacts([
+    ["状态与时效",runnerStateLabels[runner.state] || "未知"],
+    ["最近记录的服务状态",runnerStateLabels[runner.recorded_state] || "未知"],
+    ["原因",runnerReasonLabels[runner.reason] || "未识别的状态原因"],
+    ["文件读取时间",time(runner.checked_at)], ["服务观察时间",time(runner.observed_at)], ["记录年龄",ageLabel],
+    ["VM 状态（记录）",["Running","Stopped","Unknown"].includes(runner.vm_state)?runner.vm_state:"未知"],
+    ["Docker 就绪",boolEvidence(runner.docker_ready)], ["固定镜像就绪",boolEvidence(runner.image_ready)],
+    ["隔离验证",boolEvidence(runner.isolation_verified)], ["最近一小时启动尝试",observedNumber(runner.attempt_count_hour)],
+    ["下次尝试时间",runner.next_attempt_at?time(runner.next_attempt_at):"未记录"],
+  ]));
+  if(runner.state==="stale") box.box.append(el("p","observation-note attention-note","状态记录已过期；所示就绪字段仅是历史证据，不能代表当前 VM 可用。"));
+  if(runner.controller_version) box.box.append(el("p","observation-note runner-version",`记录的服务版本摘要：${runner.controller_version}。这是状态文件提供的版本证据，未与当前服务文件重新比对。`));
+}
 function renderObservability(content) {
+  renderRunnerEnvironment(content);
   const report = observability?.observation_report;
   const intro = panel("后台运行观察", "SAMPLED OBSERVATIONS · NOT A HEALTH SLO");
   intro.box.append(el("p", "observation-note", "独立采样周期为 60 秒。采样之间可能发生未观察到的故障；采样覆盖不等于连续运行或健康时长。成功任务总数也不能证明所有能力健康。"));

@@ -119,6 +119,21 @@ class StateTests(unittest.TestCase):
     with self.assertRaises(c.ControllerError):c.prune_records(root)
     self.assertTrue(state.exists())
    finally:os.close(lock)
+ def test_service_start_gate_missing_pending_invalid_and_recovery_bypass(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d).resolve();c.check_service_start(root);c.mkdir_private(root/'service')
+   for value in [{'schema':1,'start_pending':False},{'schema':1,'start_pending':True},{'schema':1},{'schema':1,'start_pending':'false'}]:
+    c.persist(root/'service/state.json',value)
+    if value.get('start_pending') is False:c.check_service_start(root)
+    else:
+     with self.assertRaises(c.ControllerError):c.check_service_start(root)
+   c.persist(root/'service/state.json',{'schema':1,'start_pending':True})
+   req={'schema':1,'operation':'recover','job':request()['job']}
+   with mock.patch.object(c,'Docker',return_value=FakeDocker()):self.assertTrue(c.recover(root,req,0)['cleanup_confirmed'])
+   (root/'service/state.json').chmod(0o644)
+   with self.assertRaises(c.ControllerError):c.check_service_start(root)
+   (root/'service/state.json').unlink();(root/'service/state.json').symlink_to(root/'outside')
+   with self.assertRaises(c.ControllerError):c.check_service_start(root)
  def test_retention_only_expired_confirmed_terminal(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d).resolve();lock=c.acquire_lock(root)
@@ -191,6 +206,27 @@ class ProcessTests(unittest.TestCase):
     if value.get('state')=='terminal':return value
    time.sleep(.05)
   self.fail('terminal record deadline')
+ def test_cli_startup_gate_precedes_reservation_and_docker(self):
+  for raw in [b'{"schema":1,"start_pending":true}',b'{"schema":1}',b'{"schema":1,"start_pending":false,"start_pending":false}',b'invalid JSON']:
+   with self.subTest(raw=raw),tempfile.TemporaryDirectory() as d:
+    root=Path(d).resolve();self.setup_root(root);c.mkdir_private(root/'service');c.r.write_bytes(root/'service/state.json',raw)
+    req=request();result=subprocess.run([sys.executable,'-I','-B',str(c.HERE/'runner-job.py'),'--root',str(root)],input=json.dumps(req).encode(),capture_output=True,timeout=15)
+    self.assertNotEqual(result.returncode,0);self.assertEqual(result.stderr,b'runner_controller_failed\n')
+    self.assertFalse((root/'jobs'/req['job']['owner_id']).exists(),'run must not reserve a job')
+    self.assertFalse((root/'fake/state.json').exists(),'run must not invoke Docker create')
+    self.assertFalse((root/'fake/started').exists())
+ def test_cli_recovery_allowed_during_pending_start_only_removes_owned(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d).resolve();self.setup_root(root);c.mkdir_private(root/'service');c.persist(root/'service/state.json',{'schema':1,'start_pending':True})
+   req=request();job=req['job'];owned=c.container_name(job,'baseline');other='unrelated-container'
+   items={owned:{'Id':'a'*64,'Config':{'Labels':c.labels(job,'baseline')}},other:{'Id':'b'*64,'Config':{'Labels':{}}}}
+   (root/'fake/state.json').write_text(json.dumps(items))
+   recover={'schema':1,'operation':'recover','job':job}
+   result=subprocess.run([sys.executable,'-I','-B',str(c.HERE/'runner-job.py'),'--root',str(root)],input=json.dumps(recover).encode(),capture_output=True,timeout=15)
+   self.assertEqual(result.returncode,0,result.stderr);response=c.decode(result.stdout)
+   self.assertEqual(response['outcome'],'recovered');self.assertTrue(response['cleanup_confirmed'])
+   self.assertEqual(json.loads((root/'fake/state.json').read_text()),{other:items[other]})
+   self.assertFalse((root/'fake/started').exists())
  def test_two_phases_real_controller_fake_docker(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d).resolve();self.setup_root(root);req=request();p=self.launch(root,req);p.wait(timeout=15);out=p.stdout.read();err=p.stderr.read();p.stdout.close();p.stderr.close()

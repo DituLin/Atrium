@@ -195,6 +195,7 @@ const fs = require("node:fs");
   if (!observationsResponse.ok()) throw Error("real observation API unavailable");
   const actualObservability = await observationsResponse.json();
   if (!(actualObservability.observation_report?.sample_count >= 1) || !actualObservability.observation_report.latest) throw Error("real background sampler has no observation");
+  if (actualObservability.runner_environment?.state !== "unconfigured") throw Error("synthetic daemon must report runner explicitly unconfigured");
   const digestHealth = actualObservability.capability_health?.find(entry => entry.name === "context.digest");
   if (digestHealth?.state !== "succeeded" || !digestHealth.latest?.run_id || !digestHealth.last_success) throw Error("completed synthetic task has no current-policy evidence");
   await page.locator("[data-view=observability]").click();
@@ -207,6 +208,8 @@ const fs = require("node:fs");
   let observationMode = "stale";
   const observationFixture = () => {
     const data = structuredClone(actualObservability), report = data.observation_report;
+    data.runner_environment={state:observationMode==="clock"?"invalid":"stale",reason:observationMode==="clock"?"status_future_observation":"status_stale",checked_at:"2026-11-07T12:00:00Z",recorded_state:"ready",observed_at:"2026-11-07T11:50:00Z",age_seconds:600,vm_state:"Running",docker_ready:true,image_ready:true,isolation_verified:true,attempt_count_hour:1,controller_version:"a".repeat(64)};
+    if(observationMode==="clock") { delete data.runner_environment.docker_ready;delete data.runner_environment.image_ready;delete data.runner_environment.isolation_verified;delete data.runner_environment.recorded_state; }
     report.generated_at = "2026-11-07T12:00:00Z";
     if (observationMode === "empty") { report.sample_count = 0; delete report.latest; delete report.first_observed_at; delete report.last_observed_at; return data; }
     report.latest.observed_at = observationMode === "clock" ? "2026-11-07T12:01:00Z" : "2026-11-07T11:50:00Z";
@@ -229,11 +232,15 @@ const fs = require("node:fs");
   for (const phrase of ["超过两个采样周期", "滚动一小时执行次数上限", "采样时已用尽", "部分采样 · 仅已测量部分", "不是完整历史", "synthetic_<img src=x onerror=alert(1)>"])
     if (!observationText.includes(phrase)) throw Error("incomplete/stale observation presentation missing " + phrase);
   if (await page.locator("#content img").count()) throw Error("observation metadata rendered as HTML");
+  const runnerText=await page.locator(".runner-environment").innerText();
+  for(const phrase of ["状态已过期","仅是历史证据","未与当前服务文件重新比对","不等于测试成功"]) if(!runnerText.includes(phrase)) throw Error("runner evidence boundary missing "+phrase);
   observationMode = "clock"; await refreshPage();
+  if(!(await page.locator(".runner-environment").innerText()).includes("观察时间超出未来时钟容差") || (await page.locator(".runner-environment").innerText()).includes("是（记录）")) throw Error("invalid runner status retained readiness evidence");
   if (!(await page.locator("#content").innerText()).includes("时钟异常：采样时间晚于报告时间")) throw Error("negative sample age hidden");
   observationMode = "empty"; await refreshPage();
   if (!(await page.locator("#content").innerText()).includes("尚无采样。没有数据不等于服务健康")) throw Error("empty observation implied health");
   observationMode = "error"; await refreshPage();
+  if((await page.locator(".runner-environment").innerText()).includes("就绪（最近记录）") || await page.locator(".runner-version").count()) throw Error("runner evidence survived failed request");
   if (!(await page.locator("#content").innerText()).includes("无法获取监控报告") || await page.getByRole("heading", { name: "最近一次采样", exact: true }).count()) throw Error("failed observation request retained stale report");
   observationMode = "stale";
   await page.locator("[data-view=capabilities]").click(); await refreshPage();
@@ -503,6 +510,7 @@ const fs = require("node:fs");
   releaseObservation();
   await page.waitForTimeout(300);
   if (await page.locator("#content").textContent() || await page.locator(".capability-evidence").count()) throw Error("late observation response repopulated locked UI");
+  if(await page.locator(".runner-environment").count()) throw Error("runner panel survived lock or late response");
   await page.unroute("**/api/observability");
   // Failed fetch after reconnect must not uncover a previous session's report.
   await page.route("**/api/observability", route => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"synthetic_unavailable"}' }));

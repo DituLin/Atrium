@@ -6,7 +6,7 @@ The dashboard's Observability and Tools views answer different questions: what t
 
 ## Use
 
-Connect to the local console, then open “运行观察” for process samples or “工具能力” for configuration and execution evidence. The dashboard reads `observation_report` and `capability_health` from the existing token-authenticated `GET /api/observability`, using the existing five-second page refresh cadence. Opening the page does not accelerate background sampling.
+Connect to the local console, then open “运行观察” for process samples or “工具能力” for configuration and execution evidence. The dashboard reads `observation_report`, `capability_health` and `runner_environment` from the existing token-authenticated `GET /api/observability`, using the existing five-second page refresh cadence. Opening the page does not accelerate background sampling.
 
 Monitoring data stays in page memory. Locking clears reports, capability evidence and details; late responses cannot repopulate them. A failed report request clears the previous report and displays a synchronization error instead of presenting stale data as fresh. Text nodes render metadata without interpreting it as HTML. The mobile layout retains all metrics and evidence access.
 
@@ -20,6 +20,12 @@ A separate loop, independent of business perception and task execution, samples 
 - **Sampled coverage is not continuous uptime, business availability or a health SLO.** Faults can occur between samples, and a point observation cannot prove an interval was healthy. A failed storage measurement still records a process observation while explicitly marking its storage measurement incomplete.
 - Storage counts are logical bytes of ordinary files in managed private state, not whole-disk usage, allocated blocks or remaining capacity. Scanning is bounded. Logical bytes are read during the scan while files can grow or rotate, so this is not an atomic total at one instant. An incomplete result represents only the measured portion. The report gives completeness and fixed error codes without private paths.
 - Model cost, CPU and memory are not measured and appear as unknown, without estimates or fabricated values. This feature performs no network probes, notifications or model calls.
+
+## Isolated VM environment status
+
+The observations view separately shows the latest status written by the [VM login service](isolated-runner.en.md), observation age, and Docker, image and isolation checks. The API reads a bounded private status file without executing commands. Unconfigured, missing, invalid and records older than 180 seconds are distinct; timestamps over 30 seconds in the future are invalid. Previously ready checks cannot imply current readiness. The program hash is recorded version evidence, not live attestation by the page. Reads do not write the task ledger, clean status or change task permissions.
+
+The VM's minute checks and Agent process metadata samples are independent mechanisms. VM readiness does not authorize real repositories, prove model availability or guarantee task success; a busy controller is not itself a VM failure. Logout, sleep or startup failure can leave stale records, which the dashboard never turns into continuous health evidence.
 
 ## What capability evidence means
 
