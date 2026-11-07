@@ -21,6 +21,10 @@ type Source struct {
 	PlanUnstructured bool   `json:"plan_unstructured,omitempty"`
 }
 type Config struct {
+	ProjectListen        string                        `json:"project_listen,omitempty"`
+	ProjectSources       []ProjectSource               `json:"project_sources,omitempty"`
+	ProjectCompanionFile string                        `json:"project_companion_file,omitempty"`
+	ProjectPolicy        string                        `json:"-"`
 	PublicResearchGoals  []agentcore.ResearchGoalSpec  `json:"public_research_goals,omitempty"`
 	PublicMonitors       []agentcore.PublicMonitorSpec `json:"public_monitors,omitempty"`
 	RunnerRoot           string                        `json:"runner_root,omitempty"`
@@ -131,6 +135,9 @@ func (c *Config) Validate() error {
 	if _, err := agenttools.New(agenttools.Config{Sources: c.DocumentSources, ResearchHosts: c.ResearchHosts, ResearchIPs: c.ResearchIPs, NativeParserPath: c.NativeParserPath}); err != nil {
 		return errors.New("invalid document or research configuration")
 	}
+	if err := c.validateProjects(); err != nil {
+		return err
+	}
 	if err := c.validatePublicMonitors(); err != nil {
 		return err
 	}
@@ -187,6 +194,7 @@ func (c Config) Capabilities() []agentcore.Capability {
 	}{c.DocumentSources, c.NativeParserPath})
 	networkDestination := "HTTPS hosts, including redirects: " + strings.Join(c.ResearchHosts, ", ")
 	return []agentcore.Capability{
+		{Name: "project.snapshot", PolicyRef: c.ProjectPolicy, Risk: "read", MaxLevel: 1, Available: len(c.ProjectSources) == 1 && c.ProjectPolicy != ""},
 		{Name: "public.research.plan", PolicyRef: c.researchGoalFingerprint(), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 2, Available: model && len(c.PublicResearchGoals) > 0},
 		{Name: "public.research.analyze", PolicyRef: c.researchGoalFingerprint(), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.PublicResearchGoals) > 0},
 		{Name: "public.research.synthesize", PolicyRef: c.researchGoalFingerprint(), Destination: c.ModelDestination, Risk: modelRisk, MaxLevel: 3, Available: model && len(c.PublicResearchGoals) > 0},

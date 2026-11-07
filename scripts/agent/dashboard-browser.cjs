@@ -645,9 +645,61 @@ const fs = require("node:fs");
   await page.getByText(/无法获取研究目标/).waitFor();
   if(await page.locator("[data-research-goal-id]").count()) throw Error("research cache survived reconnect");
   await page.locator("#lock-mobile").click();await page.unroute("**/api/research-goals**");
+  // Project grant variants are presentation-only: no project directory is
+  // selected, OS permission asserted, companion paired or project task submitted.
+  const projectFixture = {grants:[{project_id:"synthetic-project",profile:"selected-text-v1 <img src=x onerror=alert(1)>",selection_digest:"a".repeat(64),companion_id:"synthetic-peer",state:"active",generation:7,sequence:2,connected_until:new Date(Date.now()+60000).toISOString(),updated_at:new Date().toISOString()}]};
+  let projectStatus = 200;
+  await page.route("**/api/project-grants",route=>route.fulfill({status:projectStatus,contentType:"application/json",body:JSON.stringify(projectStatus===200?projectFixture:{error:"synthetic_unavailable"})}));
+  await page.locator("#token").fill(token);await page.getByRole("button",{name:"连接 →",exact:true}).click();await page.locator("#workspace").waitFor({state:"visible"});
+  await page.locator("[data-view=capabilities]").click();
+  const projectCard=page.locator(".project-grant");
+  await projectCard.waitFor();
+  if(!(await projectCard.innerText()).includes("<img src=x onerror=alert(1)>") || await projectCard.locator("img").count()) throw Error("project metadata interpreted as HTML");
+  const readProject=projectCard.getByRole("button",{name:"读取已选文件",exact:true});
+  if(await readProject.isDisabled()) throw Error("active synthetic grant disabled");
+  await readProject.click();
+  if(await page.locator("#task-kind").inputValue()!=="project.snapshot") throw Error("project button selected wrong capability");
+  const projectInput=JSON.parse(await page.locator("#task-input").inputValue());
+  if(JSON.stringify(projectInput)!==JSON.stringify({project_id:"synthetic-project",grant_generation:7,selection_digest:"a".repeat(64)})) throw Error("project prefill changed approved scope");
+  if(Object.keys(projectInput).some(key=>["path","paths","root","command","token"].includes(key))) throw Error("project form leaks or selects filesystem scope");
+  await page.evaluate(()=>document.getElementById("create-dialog").close());
+  for(const [state,label] of [["needs_selection","等待目录选择"],["paused","已暂停"],["revoked","已撤销"],["retired","配置已移除"]]) {
+    projectFixture.grants[0].state=state;await refreshPage();
+    await projectCard.getByText(new RegExp(label)).waitFor();
+    if(!(await readProject.isDisabled())) throw Error("inactive project grant enabled");
+  }
+  projectFixture.grants[0].state="active";projectFixture.grants[0].connected_until="2000-01-01T00:00:00Z";
+  await refreshPage();await projectCard.getByText(/已授权 · 当前不可读取/).waitFor();
+  if(!(await readProject.isDisabled())) throw Error("offline project grant enabled");
+  for(const width of [1440,390]) {
+    await page.setViewportSize({width,height:1000});
+    if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)) throw Error("project metadata horizontal overflow");
+    if(process.env.ATRIUM_SCREENSHOTS) await page.screenshot({path:process.env.ATRIUM_SCREENSHOTS+`/project-${width}.png`,fullPage:true,animations:"disabled"});
+  }
+  projectStatus=503;await refreshPage();await page.getByText(/无法获取项目连接状态/).waitFor();
+  if(await page.locator(".project-grant").count()) throw Error("failed project fetch retained usable cached grant");
+  await page.unroute("**/api/project-grants");
+  let releaseProject,requestedProject;
+  const projectHeld=new Promise(resolve=>{releaseProject=resolve;});
+  const projectStarted=new Promise(resolve=>{requestedProject=resolve;});
+  await page.route("**/api/project-grants",async route=>{requestedProject();await projectHeld;await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(projectFixture)});});
+  await page.getByRole("button",{name:"↻ 刷新",exact:true}).click();await projectStarted;
+  await page.locator("#lock-mobile").click();releaseProject();await page.waitForTimeout(250);
+  if(await page.locator("#content").textContent() || await page.locator(".project-grant").count()) throw Error("late project response repopulated locked console");
+  await page.unroute("**/api/project-grants");
+  await page.route("**/api/project-grants",route=>route.fulfill({status:503,contentType:"application/json",body:'{"error":"synthetic_unavailable"}'}));
+  await page.locator("#token").fill(token);await page.getByRole("button",{name:"连接 →",exact:true}).click();await page.locator("#workspace").waitFor({state:"visible"});
+  await page.getByText(/无法获取项目连接状态/).waitFor();
+  if(await page.locator(".project-grant").count()) throw Error("project grant cache survived reconnect");
+  await page.locator("#lock-mobile").click();await page.unroute("**/api/project-grants");
   if (errors.length) throw Error(JSON.stringify(errors));
   console.log(
     JSON.stringify({
+      projectGrantPresentationAndReadOnlyPrefill: true,
+      projectGrantOfflineAndRevokedDisabled: true,
+      projectGrantLockRaceAndCacheClear: true,
+      projectGrantDesktopAndMobile: true,
+      projectOSAuthorityVerified: false,
       publicMonitorsAPI: true,
       publicMonitorsPresentationAndGeneration: true,
       publicMonitorsLockRace: true,

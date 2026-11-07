@@ -6,6 +6,7 @@ let createDependencies = [];
 let createSnapshot = null;
 let publicMonitors = null, publicMonitorsError = "", publicMonitorsLoading = false, publicMonitorsRequest = 0, publicMonitorMutation = "";
 let researchGoals = null, researchGoalsError = "", researchGoalsLoading = false, researchGoalsRequest = 0, researchGoalMutation = "";
+let projectGrants = null, projectGrantsError = "", projectGrantsLoading = false, projectGrantsRequest = 0;
 let observability = null, observabilityError = "", observabilityLoading = false, observabilityRequest = 0;
 let historyCursor = "",
   historyDone = false;
@@ -60,6 +61,7 @@ const viewLabels = {
 };
 const textKinds = new Set(["context.digest", "document.draft", "task.plan"]);
 const descriptions = {
+  "project.snapshot": "通过原生只读授权观察明确选定的项目文件，生成本地校验成果；不读取整个仓库、不调用模型。",
   "development.snapshot": "按已登记仓库 ID 导出固定提交的授权源码，原仓库保持不变。",
   "development.test": "对配置允许的补丁候选运行固定的离线隔离测试，保留原测试文件；结果只覆盖所选文件，不自动应用到原仓库。",
   "development.propose": "选择已完成源码快照，填写 repository_id 与 goal。确认向配置的模型共享源码后，生成 L3 补丁候选；不运行测试、不应用到原仓库。",
@@ -151,6 +153,7 @@ async function mutate(path, payload) {
   }
 }
 function lock() {
+  projectGrants = null; projectGrantsError = ""; projectGrantsLoading = false; projectGrantsRequest++;
   sessionGeneration++;
   detailRequest++;
   publicMonitors = null;
@@ -250,7 +253,59 @@ async function refresh() {
     $("refresh").disabled = false;
   }
 }
+async function refreshProjectGrants() {
+  if (!token || projectGrantsLoading) return;
+  const generation = sessionGeneration, request = ++projectGrantsRequest;
+  projectGrantsLoading = true;
+  try {
+    const data = await (await api("/api/project-grants")).json();
+    if (generation !== sessionGeneration || request !== projectGrantsRequest) return;
+    if (!Array.isArray(data.grants)) throw new Error("项目状态格式不可用。");
+    projectGrants = data.grants; projectGrantsError = "";
+  } catch (error) {
+    if (generation !== sessionGeneration || request !== projectGrantsRequest) return;
+    projectGrants = null; projectGrantsError = "无法获取项目连接状态：" + error.message;
+  } finally {
+    if (generation === sessionGeneration && request === projectGrantsRequest) {
+      projectGrantsLoading = false;
+      if (view === "capabilities") render();
+    }
+  }
+}
+function projectGrantLive(grant) {
+  return grant?.state === "active" && Number.isSafeInteger(grant.generation) &&
+    new Date(grant.connected_until).getTime() > Date.now();
+}
+function projectGrantInput(grant) {
+  return {project_id:grant.project_id,grant_generation:grant.generation,selection_digest:grant.selection_digest};
+}
+function renderProjectGrants(content) {
+  const section = panel("项目只读连接", "SELECTED PROJECT FILES");
+  section.box.dataset.projectGrants = "true";
+  section.box.classList.add("detail-section");
+  section.box.append(el("p", "context-guidance", "在本机 Atrium Project Companion 中选择目录、暂停或撤销。这里只观察明确选定的文件，成果留在本地；文件名单和目录授权不能由模型扩大。"));
+  if (projectGrantsError) section.box.append(el("p", "context-warning", projectGrantsError));
+  else if (projectGrants === null) section.box.append(empty("正在读取连接状态…"));
+  else if (!projectGrants.length) section.box.append(empty("尚未登记项目；配置与原生目录选择完成后会在此显示。"));
+  const labels = {active:"已授权",needs_selection:"等待目录选择",paused:"已暂停",revoked:"已撤销",retired:"配置已移除"};
+  for (const grant of projectGrants || []) {
+    const card = el("article", "approval project-grant");
+    const live = projectGrantLive(grant);
+    card.append(el("h3", "", grant.project_id), el("p", "", `${labels[grant.state] || "未知授权状态"} · ${live ? "助手已连接" : "当前不可读取"} · 代次 ${grant.generation}`),
+      el("p", "context-meta", `连接有效至 ${time(grant.connected_until)} · ${grant.profile}`),
+      el("p", "context-meta", `文件名单摘要 ${grant.selection_digest}`));
+    const start = button("读取已选文件", "quiet", () => {
+      if (!token || !projectGrantLive(grant)) { notice("连接已过期，请刷新后重新查看。"); return; }
+      openCreate(); $("task-kind").value = "project.snapshot";
+      $("task-title").value = "观察项目：" + grant.project_id;
+      $("task-input").value = JSON.stringify(projectGrantInput(grant), null, 2); kindChanged();
+    });
+    start.disabled = !live; card.append(start); section.box.append(card);
+  }
+  content.append(section.box);
+}
 async function refreshObservability() {
+  if (view === "capabilities") void refreshProjectGrants();
   if (!token || observabilityLoading) return;
   const generation = sessionGeneration, request = ++observabilityRequest;
   observabilityLoading = true;
@@ -767,6 +822,7 @@ function render() {
       : box.box.append(empty("暂无执行记录。"));
     content.append(box.box);
   } else {
+    renderProjectGrants(content);
     const grid = el("div", "tool-grid");
     for (const capability of snapshot.capabilities) {
       const card = el("article", "tool-card panel");
@@ -1412,6 +1468,10 @@ function kindChanged() {
       null,
       2,
     );
+  if (input.value.trim() === "{}" && kind === "project.snapshot") {
+    const grant = (projectGrants || []).find(projectGrantLive);
+    input.value = JSON.stringify(grant ? projectGrantInput(grant) : {project_id:"<configured-project-id>",grant_generation:0,selection_digest:"<current-selection-digest>"}, null, 2);
+  }
   if (input.value.trim() === "{}" && kind === "document.extract")
     input.value = JSON.stringify(
       { source_id: "<configured-source-id>" },
@@ -1556,7 +1616,7 @@ function taskStageLabel(task) {
  const p=(snapshot.task_profiles || []).find(p=>p.kind===task.kind);
  return p ? `L${p.default_level} 能力阶段` : `历史登记 L${task.level}`;
 }
-const advanceLabels={waiting_runner:"等待隔离执行或清理完成",ready:"可自动推进",waiting_dependencies:"等待依赖",waiting_budget:"等待次数预算",waiting_retry:"等待重试时间",needs_approval:"需要人工确认",needs_configuration:"需要配置或范围调整",needs_replan:"需要基于当前来源重新规划",needs_outcome_review:"结果不确定，需要核对",running:"正在执行",finished:"本项执行已结束",stopped:"已停止"};
+const advanceLabels={waiting_companion:"等待本机项目读取助手连接",needs_selection:"需要重新确认项目选择",waiting_runner:"等待隔离执行或清理完成",ready:"可自动推进",waiting_dependencies:"等待依赖",waiting_budget:"等待次数预算",waiting_retry:"等待重试时间",needs_approval:"需要人工确认",needs_configuration:"需要配置或范围调整",needs_replan:"需要基于当前来源重新规划",needs_outcome_review:"结果不确定，需要核对",running:"正在执行",finished:"本项执行已结束",stopped:"已停止"};
 const ownerLabels={system:"系统",human:"你",wait:"等待"};
 async function loadAssessment(task,node,request) {
  const generation=sessionGeneration;
@@ -1579,7 +1639,8 @@ async function loadAssessment(task,node,request) {
 }
 function assessmentReason(code) { return assessmentReasonLabels[code] || code; }
 const assessmentReasonLabels={
+project_scope_changed:"项目授权或文件名单已改变，需要重新选择",project_companion_unavailable:"只读助手尚未连接或连接已过期",project_observation_active:"当前项目已有读取正在进行",
 runner_job_active:"隔离执行尚未结束或清理未确认，暂缓领取新任务",context_not_current:"来源已改变、失效或过期",execution_succeeded:"本项执行已成功；业务验收范围见下方缺口",context_replan_required:"需要根据当前来源重新建立任务",task_failed:"执行失败，检查错误后决定是否重试",task_cancelled:"任务已取消",lease_expired:"执行租约已过期",outcome_unknown:"执行结果不确定，先核对实际状态",attempts_exhausted:"已达到尝试次数上限",lease_recovery_pending:"等待执行租约恢复处理",lease_active:"执行租约有效",unrecognized_task_state:"任务状态无法识别",capability_unregistered:"未登记所需能力",capability_unavailable:"所需能力尚未配置",capability_scope_unsupported:"配置的等级上限不足以完成该项工作",dependency_missing:"依赖任务不存在",dependency_pending:"等待前置任务完成",dependency_blocked:"前置任务受阻，请查看其判断",manual_retry_required:"需要明确重试操作",approval_after_dependencies:"依赖完成后才能准备准确确认内容",approval_state_requires_retry:"需重新发起当前操作确认",retry_backoff:"等待重试间隔结束",hourly_run_budget:"本小时运行次数预算已用完",eligible_for_claim:"符合当前任务领取条件",runtime_preflight_not_evaluated:"工具、文件和存储等运行前检查将在执行时完成",approval_missing:"缺少具体操作授权",approval_policy_changed:"能力策略已变化，需要新确认",approval_expired:"原操作授权已过期",approval_evidence_changed:"授权绑定的输入或依赖证据已变化",approval_pending:"具体操作等待你确认",approval_not_granted:"当前操作没有有效授权"
 };
 
-const verificationGapLabels={test_coverage_unverified:"尚未证明测试覆盖完整",semantic_completeness_unverified:"尚未证明信息提取完整",actions_not_executed:"尚未执行提取出的待办",source_truth_unverified:"未验证来源内容真实性",research_coverage_unverified:"未验证检索覆盖完整性",interactive_actions_not_supported:"此能力不支持网页交互操作",code_correctness_unverified:"未验证代码正确性",tests_not_executed:"未执行生成代码或测试",context_completeness_unverified:"上下文覆盖可能不完整",personal_goals_not_completed:"未证明个人目标已完成",plan_effectiveness_unverified:"尚未验证方案有效性",child_execution_not_implied:"计划成功不代表子任务已完成",goal_completion_unverified:"尚未证明整体目标完成",content_truth_unverified:"未验证生成内容事实",human_acceptance_required:"内容仍需人工验收",external_delivery_not_supported:"此能力不支持对外发送或发布",repository_not_modified:"尚未应用到原仓库",behavior_correctness_unverified:"未验证修改后的行为",content_correctness_unverified:"未验证成果内容正确性"};
+const verificationGapLabels={worktree_atomicity_unverified:"文件观察不是原子工作树快照",git_commit_not_verified:"未证明对应某个 Git 提交",project_understanding_unverified:"读取文件不代表理解整个项目",external_disclosure_not_authorized:"本地读取不授予外部模型分享权限",test_coverage_unverified:"尚未证明测试覆盖完整",semantic_completeness_unverified:"尚未证明信息提取完整",actions_not_executed:"尚未执行提取出的待办",source_truth_unverified:"未验证来源内容真实性",research_coverage_unverified:"未验证检索覆盖完整性",interactive_actions_not_supported:"此能力不支持网页交互操作",code_correctness_unverified:"未验证代码正确性",tests_not_executed:"未执行生成代码或测试",context_completeness_unverified:"上下文覆盖可能不完整",personal_goals_not_completed:"未证明个人目标已完成",plan_effectiveness_unverified:"尚未验证方案有效性",child_execution_not_implied:"计划成功不代表子任务已完成",goal_completion_unverified:"尚未证明整体目标完成",content_truth_unverified:"未验证生成内容事实",human_acceptance_required:"内容仍需人工验收",external_delivery_not_supported:"此能力不支持对外发送或发布",repository_not_modified:"尚未应用到原仓库",behavior_correctness_unverified:"未验证修改后的行为",content_correctness_unverified:"未验证成果内容正确性"};

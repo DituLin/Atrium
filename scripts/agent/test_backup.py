@@ -11,6 +11,7 @@ import unittest
 import hashlib
 import subprocess
 import socket
+import ssl
 import urllib.request
 
 MODULE = Path(__file__).with_name('backup.py')
@@ -528,6 +529,191 @@ class BackupTests(unittest.TestCase):
         self.assertGreaterEqual(observed_after['instance_count'], 2)
         self.assertGreaterEqual(observed_after['discontinuities'], 1)
         self.assertGreater(observed_after['sample_count'], observed_before['sample_count'])
+
+
+    @unittest.skipUnless(os.environ.get('ATRIUM_AGENT_TEST_BINARY'), 'set ATRIUM_AGENT_TEST_BINARY for project grant recovery')
+    def test_real_project_backup_preserves_history_without_restoring_authority(self):
+        """Actual HTTP snapshot -> online backup -> default-config daemon restore.
+
+        The companion is a synthetic protocol fixture, not a native app grant.
+        A delayed queued fixture verifies that old active SQL state is retired
+        before any restored worker can use it. No project or model is accessed.
+        """
+        binary = str(Path(os.environ['ATRIUM_AGENT_TEST_BINARY']).resolve(strict=True))
+        source = self.root / 'project-source'
+        source.mkdir(mode=0o700)
+        config = source / 'config.json'
+        subprocess.run([binary, 'init', '--config', str(config), '--data-dir', str(source)], check=True, capture_output=True)
+        def free_port():
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1', 0))
+                return sock.getsockname()[1]
+        def start(path, port):
+            process = subprocess.Popen([binary, 'serve', '--config', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            def stop():
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+            self.addCleanup(stop)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    self.fail('synthetic project service exited before readiness')
+                try:
+                    with socket.create_connection(('127.0.0.1', port), timeout=0.2):
+                        return stop
+                except OSError:
+                    time.sleep(0.05)
+            self.fail('synthetic project service readiness timed out')
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        def request(origin, token, route, payload=None, native=False):
+            headers = {'Authorization': 'Bearer ' + token}
+            data = None
+            if payload is not None:
+                headers['Content-Type'] = 'application/json'
+                if not native:
+                    headers['Origin'] = origin
+                data = json.dumps(payload).encode()
+            call = urllib.request.Request((project_origin if native else origin) + route, data=data, headers=headers)
+            with opener.open(call, timeout=5) as response:
+                return json.load(response)
+        peer_token = 'd' * 64
+        peer = source / 'peer.json'
+        peer.write_text(json.dumps({'companion_id': 'backup-fixture-peer', 'project_id': 'backup-project', 'token': peer_token}))
+        peer.chmod(0o600)
+        bookmark = source / 'synthetic.bookmark'
+        bookmark.write_bytes(b'SYNTHETIC_BOOKMARK_MUST_NOT_TRANSFER')
+        bookmark.chmod(0o600)
+        port = free_port()
+        project_port = free_port()
+        while project_port == port:
+            project_port = free_port()
+        project_origin = f'https://127.0.0.1:{project_port}'
+        settings = json.loads(config.read_text())
+        settings.update(listen=f'127.0.0.1:{port}', project_listen=f'127.0.0.1:{project_port}', poll_seconds=5, workers=1, sources=[], workspace='', project_sources=[{'id': 'backup-project', 'paths': ['README.md']}], project_companion_file=str(peer))
+        config.write_text(json.dumps(settings))
+        config.chmod(0o600)
+        stop_source = start(config, port)
+        certificate = source / 'project-tls/server-cert.pem'
+        private_key = source / 'project-tls/server-key.pem'
+        self.assertEqual(certificate.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(private_key.stat().st_mode & 0o777, 0o600)
+        project_context = ssl.create_default_context(cafile=str(certificate))
+        # Only this temporary leaf is trusted; normal hostname, expiry and
+        # certificate checks remain enabled. No global unverified context.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=project_context))
+        token = (source / 'dashboard.token').read_text()
+        origin = f'http://127.0.0.1:{port}'
+        grant = request(origin, token, '/api/project-grants')['grants'][0]
+        grant = request(origin, peer_token, '/api/project-companion/grant', {'schema': 1, 'project_id': grant['project_id'], 'selection_digest': grant['selection_digest'], 'state': 'active', 'sequence': 1, 'expected_generation': grant['generation']}, native=True)['grant']
+        self.assertEqual(grant['state'], 'active')
+        task = request(origin, token, '/api/tasks', {'kind': 'project.snapshot', 'title': 'Synthetic backup snapshot', 'input': {'project_id': grant['project_id'], 'grant_generation': grant['generation'], 'selection_digest': grant['selection_digest']}, 'source_key': 'project-backup-success', 'dependencies': []})['task']
+        identity = {'schema': 1, 'project_id': grant['project_id'], 'grant_generation': grant['generation'], 'selection_digest': grant['selection_digest']}
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            pending = request(origin, peer_token, '/api/project-companion/poll', identity, native=True).get('request')
+            if pending:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('synthetic companion request was not issued')
+        # Use subsecond current wall clock, not rounding ahead of the deadline.
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+        content = 'Synthetic project backup observation\n'
+        response = {key: pending[key] for key in ('schema', 'instance_id', 'request_id', 'task_id', 'run_id', 'project_id', 'grant_generation', 'selection_digest')}
+        response.update(profile='selected-text-v1', observed_at=stamp, completed_at=stamp, outcome='succeeded', coverage_complete=True, files=[{'path': 'README.md', 'bytes': len(content.encode()), 'sha256': hashlib.sha256(content.encode()).hexdigest(), 'text': content}])
+        request(origin, peer_token, '/api/project-companion/response', response, native=True)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            completed = request(origin, token, '/api/tasks/' + task['id'])
+            if completed['status'] == 'succeeded':
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('synthetic project observation did not complete')
+        self.assertEqual(completed['attempts'], 1)
+        self.assertEqual(len(completed['result']['artifacts']), 1)
+        artifact = completed['result']['artifacts'][0]
+        old_task_id = 'synthetic-project-pending-backup'
+        with closing(sqlite3.connect(source / 'agent.db')) as seed, seed:
+            raw = seed.execute('SELECT body FROM agent_tasks WHERE id=?', (task['id'],)).fetchone()[0]
+            queued = json.loads(raw)
+            queued.update(id=old_task_id, source_key=old_task_id, status='queued', attempts=0, result={}, version=1, available_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3600)))
+            for key in ('run_id', 'lease_token', 'lease_expires_at', 'worker', 'error_code', 'approval_id'):
+                queued.pop(key, None)
+            seed.execute('INSERT INTO agent_tasks VALUES(?,?,?,?)', (old_task_id, old_task_id, 'synthetic-delayed-spec', json.dumps(queued)))
+        packaged = self.root / 'project-backup'
+        self.tool.backup_state(source, packaged)
+        stop_source()
+        restored = self.root / 'project-restored'
+        self.tool.restore_state(packaged, restored)
+        with closing(sqlite3.connect(packaged / 'agent.db')) as saved, closing(sqlite3.connect(restored / 'agent.db')) as copied:
+            for table in ('agent_project_grants', 'agent_tasks', 'agent_runs'):
+                rows = saved.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
+                self.assertTrue(rows)
+                self.assertEqual(copied.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall(), rows)
+            recorded = json.loads(copied.execute('SELECT body FROM agent_project_grants').fetchone()[0])['grant']
+            self.assertEqual(recorded['state'], 'active')
+            self.assertEqual(recorded['generation'], grant['generation'])
+            self.assertIsNotNone(recorded['connected_until'])
+        for root in (packaged, restored):
+            self.assertFalse((root / 'project-tls').exists())
+            self.assertFalse((root / 'peer.json').exists())
+            self.assertFalse((root / 'synthetic.bookmark').exists())
+            self.assertFalse((root / 'dashboard.token').exists())
+            for path in root.rglob('*'):
+                if path.is_file():
+                    raw = path.read_bytes()
+                    self.assertNotIn(b'-----BEGIN CERTIFICATE-----', raw)
+                    self.assertNotIn(b'-----BEGIN PRIVATE KEY-----', raw)
+                    self.assertNotIn(peer_token.encode(), raw)
+                    self.assertNotIn(b'SYNTHETIC_BOOKMARK_MUST_NOT_TRANSFER', raw)
+        for root in (source, packaged, restored):
+            raw = (root / 'artifacts' / artifact['path']).read_bytes()
+            self.assertEqual(len(raw), artifact['bytes'])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), artifact['sha256'])
+        template = restored / 'config.template.json'
+        safe = json.loads(template.read_text())
+        self.assertFalse(safe.get('project_sources'))
+        self.assertFalse(safe.get('project_companion_file'))
+        self.assertFalse(safe.get('project_listen'))
+        new_port = free_port()
+        safe.update(listen=f'127.0.0.1:{new_port}', workers=1, poll_seconds=5)
+        template.write_text(json.dumps(safe))
+        start(template, new_port)
+        new_token = (restored / 'dashboard.token').read_text()
+        new_origin = f'http://127.0.0.1:{new_port}'
+        retired = request(new_origin, new_token, '/api/project-grants')['grants'][0]
+        self.assertEqual(retired['state'], 'retired')
+        self.assertGreater(retired['generation'], grant['generation'])
+        self.assertIsNone(retired.get('connected_until'))
+        recovered = request(new_origin, new_token, '/api/tasks/' + task['id'])
+        self.assertEqual(recovered['status'], 'succeeded')
+        self.assertEqual(recovered['result'], completed['result'])
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            stale = request(new_origin, new_token, '/api/tasks/' + old_task_id)
+            if stale['status'] == 'cancelled':
+                break
+            time.sleep(0.05)
+        self.assertEqual((stale['status'], stale['attempts'], stale.get('error_code')), ('cancelled', 0, 'project_scope_changed'))
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            request(new_origin, new_token, '/api/tasks/' + old_task_id + '/retry', {})
+        self.assertEqual(denied.exception.code, 409)
+        # The restored default config starts no companion TLS listener. The old
+        # endpoint is stopped and the dashboard cannot accept scoped credentials.
+        with self.assertRaises(urllib.error.URLError):
+            request(new_origin, peer_token, '/api/project-companion/response', response, native=True)
+        with self.assertRaises(urllib.error.HTTPError) as no_fallback:
+            request(new_origin, peer_token, '/api/project-companion/response', response)
+        self.assertEqual(no_fallback.exception.code, 401)
+        snapshot = request(new_origin, new_token, '/api/snapshot')
+        self.assertEqual(len(snapshot['runs']), 1)
 
 
 if __name__ == '__main__':

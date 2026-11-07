@@ -216,6 +216,25 @@ func (s *Store) assessTask(ctx context.Context, tx *sql.Tx, t Task, base Capabil
 		a.Advance = "needs_replan"
 		priority = 90
 	}
+
+	if t.Kind == "project.snapshot" {
+		currentProject, fresh, projectErr := projectTaskGrant(ctx, tx, t, now)
+		if projectErr != nil {
+			return a, projectErr
+		}
+		if !currentProject {
+			block("needs_selection", 90, "project_scope_changed", "human", "")
+		} else if !fresh {
+			block("waiting_companion", 65, "project_companion_unavailable", "wait", "")
+		}
+		busy, projectErr := projectObservationBusy(ctx, tx, t)
+		if projectErr != nil {
+			return a, projectErr
+		}
+		if busy {
+			block("waiting_companion", 50, "project_observation_active", "wait", "")
+		}
+	}
 	if !registered {
 		block("needs_configuration", 80, "capability_unregistered", "human", "")
 	} else if !c.Available {
@@ -249,7 +268,7 @@ func (s *Store) assessTask(ctx context.Context, tx *sql.Tx, t Task, base Capabil
 	if t.Attempts >= t.MaxAttempts {
 		block("stopped", 85, "attempts_exhausted", "human", "")
 	}
-	if t.Status == "blocked" && t.ErrorCode != "dependency_failed" {
+	if t.Status == "blocked" && t.ErrorCode != "dependency_failed" && !(t.Kind == "project.snapshot" && t.ErrorCode == "project_companion_unavailable") {
 		block("needs_configuration", 75, "manual_retry_required", "human", "")
 	}
 	if approvalRequired(c) {

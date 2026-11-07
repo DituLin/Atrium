@@ -162,23 +162,46 @@ func serve(path string) error {
 	engine := &agentruntime.Engine{Store: store, Tools: &agentruntime.Tools{Config: cfg}, Logger: logger}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if err = engine.InitializeProjects(ctx); err != nil {
+		return errors.New("project initialization failed")
+	}
+	handler := agentserver.New(store, token, cfg.ArtifactDir, agentserver.WithRunnerEnvironment(engine.Tools.RunnerEnvironment))
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return errors.New("agent listen failed")
 	}
-	handler := agentserver.New(store, token, cfg.ArtifactDir, agentserver.WithRunnerEnvironment(engine.Tools.RunnerEnvironment))
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Resist DNS rebinding; exact listener host is the only accepted authority.
-		if !strings.EqualFold(r.Host, cfg.Listen) {
-			http.Error(w, "invalid host", http.StatusForbidden)
-			return
+	defer listener.Close()
+	server := localAgentHTTPServer(handler, cfg.Listen)
+	var projectServer *http.Server
+	var projectListener net.Listener
+	if len(cfg.ProjectSources) > 0 {
+		peer, peerErr := cfg.ReadProjectCompanion()
+		if peerErr != nil || peer.Token == token {
+			return errors.New("project companion requires a distinct scoped credential")
 		}
-		handler.ServeHTTP(w, r)
-	}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+		projectHandler, handlerErr := agentserver.NewProjectCompanionHandler(http.NotFoundHandler(), store, engine.ProjectBroker, agentserver.ProjectCompanionPeer{CompanionID: peer.CompanionID, ProjectID: peer.ProjectID, Token: peer.Token})
+		if handlerErr != nil {
+			return errors.New("project companion configuration invalid")
+		}
+		identity, tlsErr := agentruntime.EnsureProjectTLS(cfg.DataDir)
+		if tlsErr != nil {
+			return errors.New("project TLS identity invalid; explicit repair and fresh pairing required")
+		}
+		projectListener, err = net.Listen("tcp", cfg.ProjectListen)
+		if err != nil {
+			return errors.New("project listen failed")
+		}
+		defer projectListener.Close()
+		projectServer = localAgentHTTPServer(projectHandler, cfg.ProjectListen)
+		projectServer.TLSConfig = identity
+	}
 	finished := make(chan struct{})
 	go func() { defer close(finished); engine.Run(ctx) }()
-	errs := make(chan error, 1)
+	errs := make(chan error, 2)
 	go func() { errs <- server.Serve(listener) }()
+	if projectServer != nil {
+		go func() { errs <- projectServer.ServeTLS(projectListener, "", "") }()
+	}
 	logger.Info("agent_started", "listen", cfg.Listen, "workers", cfg.Workers)
 	select {
 	case <-ctx.Done():
@@ -188,9 +211,24 @@ func serve(path string) error {
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stopCancel()
 	_ = server.Shutdown(stopCtx)
+	if projectServer != nil {
+		_ = projectServer.Shutdown(stopCtx)
+	}
 	<-finished
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return errors.New("agent server failed")
 	}
 	return nil
+}
+
+// Each listener has one exact authority; the TLS port exposes only the scoped
+// companion protocol, never the general dashboard or operator token.
+func localAgentHTTPServer(handler http.Handler, address string) *http.Server {
+	return &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.EqualFold(r.Host, address) {
+			http.Error(w, "invalid host", http.StatusForbidden)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 }

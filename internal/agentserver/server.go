@@ -127,6 +127,8 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/api/project-grants":
+		s.projectGrants(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/research-goals":
 		s.researchGoals(w, r)
 	case r.Method == "POST" && len(parts) == 4 && parts[1] == "research-goals" && (parts[3] == "pause" || parts[3] == "resume"):

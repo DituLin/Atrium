@@ -8,6 +8,8 @@
 
 ## 宿主类别和默认等级
 
+本文表格对应当前源码的 19 个任务契约。生产 `c15ff64` 有 18 个，已包含四个 `public.research.*` 契约；新增 `project.snapshot` 及其原生通道尚未部署。任务契约数量不代表已配置或可执行的能力数量。
+
 新任务的类别和等级由固定的工具契约推导。调用方填写的 `category` 不能改变已知工具的可信类别；模型也不能自行指定通过验收或提升等级。
 
 | 工具 | 类别 | 工作阶段 | 默认等级 |
@@ -16,8 +18,13 @@
 | `research.fetch`、`browser.inspect` | `research` | `collect` | L1 |
 | `public.monitor.fetch` | `research` | `collect` | L1 |
 | `public.monitor.report` | `research` | `produce` | L3 |
+| `public.research.plan` | `research` | `analyze` | L2 |
+| `public.research.analyze` | `research` | `produce` | L3 |
+| `public.research.synthesize` | `research` | `produce` | L3 |
+| `public.research.verify` | `research` | `verify` | L3 |
 | `document.extract` | `document` | `collect` | L1 |
 | `repo.inspect` | `repository` | `collect` | L1 |
+| `project.snapshot` | `repository` | `collect` | L1 |
 | `atrium.snapshot` | `context` | `collect` | L1 |
 | `development.snapshot` | `development` | `collect` | L1 |
 | `task.plan` | `planning` | `analyze` | L2 |
@@ -29,6 +36,10 @@
 L1 负责收集、整理或提取明确资料；L2 提供受限分析和方案；L3 生成中间成果；L4 的当前实现仅表示完整产物准备好后经过人工确认的本地交付流程。**内置工具没有默认 L5**：目前没有一个任务类型同时证明个人目标达成、结果自主验证和最终业务交付。
 
 公开监测的两项任务只由宿主为已登记的持续目标创建，不接受模型计划或手动任务接口创建。`public.monitor.fetch` 读取当前目标版本绑定的公开来源；`public.monitor.report` 校验全部来源产物并生成本地报告。周期只有在完整证据与报告再次验收后才成为 `accepted`，这不把任何任务提升为 L5，也不结束持续目标。任务 `finished` 与周期 `accepted` 是不同状态；周期状态、变化摘要及暂停/恢复见[公开来源持续监测](public-monitoring.md)。
+
+四个 `public.research.*` 契约只由宿主为已登记研究目标创建：规划为 L2，单源分析、综合和字段核验为 L3。`verify` 只验证指定公开包字段、来源哈希和引用覆盖的一致性，不能证明上游真实、推理正确或建议有效。模型步骤仍受 Outbox 披露许可约束；一次研究运行经人工本地交付不结束持续目标。详见[公开证据研究](public-research.md)。
+
+`project.snapshot` 是 L1 文件观察：当前授权、精确名单、完整有界响应和产物哈希均须通过，仍不证明跨文件原子性、Git commit 或项目语义理解。它只接受显式操作员任务，不开放给模型规划器；目录授权不等于外部披露许可。详见[项目访问](project-access.md)。
 
 新任务若指定低于该工具实际范围的 `requested_level`，会被拒绝，不能把草稿工作标成 L1 后仍照常执行。能力策略上限低于所需范围时，新任务也被拒绝；已有待执行任务会被阻止，不能通过批准或重试绕过。已运行的任务保留原批准范围。
 
@@ -46,6 +57,8 @@ L1 负责收集、整理或提取明确资料；L2 提供受限分析和方案�
 | `waiting_retry` | 等待退避或租约恢复处理 |
 | `needs_approval` | 缺少有效批准，或批准已过期、策略或证据发生变化 |
 | `needs_configuration` | 能力未登记、未配置、范围不足，或阻塞状态需要明确重试 |
+| `needs_selection` | 项目任务的授权代次、名单或状态已失效，需要明确重新选择/授权；旧任务不自动升级到新授权 |
+| `waiting_companion` | 当前项目授权有效，但助手离线或已有同项目观察在运行；等待本身不消耗新尝试 |
 | `needs_replan` | 来源代际、新鲜度或旧任务来源绑定已不满足要求 |
 | `needs_outcome_review` | 外部或敏感执行结果不确定，需要先核实副作用 |
 | `running` | 已领取的任务仍在运行 |
@@ -53,6 +66,8 @@ L1 负责收集、整理或提取明确资料；L2 提供受限分析和方案�
 | `stopped` | 已失败、取消、耗尽尝试次数，或处于不能自动推进的状态 |
 
 `reasons` 可以同时包含多个原因。每项有固定 `code`、责任方 `owner`（`system`、`human` 或 `wait`）以及可选 `related_id`。例如，依赖未完成时可以同时显示 `dependency_pending` 和 `approval_after_dependencies`；不能提前批准尚未形成的完整证据。原因不会复制任意任务错误文本、模型结果或私有来源内容。
+
+`needs_selection` 的固定原因是 `project_scope_changed`；`waiting_companion` 对应 `project_companion_unavailable` 或 `project_observation_active`。`active` 授权和仍未到期的 `connected_until` 是不同事实，服务启动会清空连接新鲜度；重新连接不自动改变授权代次。Claim/Complete 仍须再次核对，评估不会续期或授予文件访问。已被调度器取消的旧授权任务仍显示终态，不通过评估重新开启。
 
 已完成、取消或正在运行的记录不会被评估重新开启。上下文过期不抹掉历史结果；未知副作用也不会被包装成普通取消或自动重试。
 

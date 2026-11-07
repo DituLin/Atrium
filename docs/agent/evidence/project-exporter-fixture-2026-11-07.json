@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "date": "2026-11-07",
+  "scope": "versioned exporter v1 synthetic fixture only; two files without UTF-8 BOM",
+  "status": "os_scope_checks_passed",
+  "observer": "Root agent through native UI automation",
+  "binary_sha256": "06bbd5da117106081ac4c0bddb88e248e292607c92bfebd89f0fb1d7493483ad",
+  "exporter_sha256": "76a7462095909dd9ef5b6f44b349451a33bc8fe5f2d4160023dbfc1dab0f2496",
+  "entitlements_sha256": "f5de8173438bb6420e3ce4a6cc5eac03a11a42e5de1df47147450b4a43179439",
+  "after_selection": [
+    "SCOPE_STARTED",
+    "BOUNDED_EXPORT_HASH_PASS",
+    "WRITE_DENIED_PASS",
+    "SIBLING_READ_DENIED_PASS",
+    "SYMLINK_DENIED_PASS",
+    "FIFO_DENIED_PASS"
+  ],
+  "restored_launch": [
+    "SCOPE_STARTED",
+    "BOUNDED_EXPORT_HASH_PASS",
+    "WRITE_DENIED_PASS",
+    "SIBLING_READ_DENIED_PASS",
+    "SYMLINK_DENIED_PASS",
+    "FIFO_DENIED_PASS"
+  ],
+  "files": 2,
+  "coverage_complete": true,
+  "exits_confirmed": true,
+  "subsequent_change": "v2 BOM byte preservation regression and OS recheck passed. Later embedded-NUL selection validation fix is covered by unit tests; the separate client app includes it and requires its own OS-to-daemon acceptance.",
+  "not_validated": [
+    "real project access",
+    "daemon channel",
+    "background daemon launch",
+    "login/machine restart",
+    "crash recovery",
+    "upgrade/rollback identity"
+  ],
+  "private_paths_recorded": false,
+  "network_or_model_used": false,
+  "v2_recheck": {
+    "binary_sha256": "b2c59149c38996354e1b1b9c87e09f60ddfafcac4133dbaf3b1ac64a8f17f1f1",
+    "exporter_sha256": "9b349bbe5b219ff31d239ec44edce1fe5459ed832d756938fbdccef656f34204",
+    "entitlements_sha256": "f5de8173438bb6420e3ce4a6cc5eac03a11a42e5de1df47147450b4a43179439",
+    "initial_old_fixture_bookmark": "BOOKMARK_SCOPE_MISMATCH as expected; v2 only accepts its exact synthetic directory",
+    "after_explicit_v2_selection": [
+      "SCOPE_STARTED",
+      "BOUNDED_EXPORT_HASH_PASS",
+      "WRITE_DENIED_PASS",
+      "SIBLING_READ_DENIED_PASS",
+      "SYMLINK_DENIED_PASS",
+      "FIFO_DENIED_PASS"
+    ],
+    "restored_launch": [
+      "SCOPE_STARTED",
+      "BOUNDED_EXPORT_HASH_PASS",
+      "WRITE_DENIED_PASS",
+      "SIBLING_READ_DENIED_PASS",
+      "SYMLINK_DENIED_PASS",
+      "FIFO_DENIED_PASS"
+    ],
+    "files": 2,
+    "coverage_complete": true,
+    "exits_confirmed": true,
+    "scope": "This hash identifies the tested v2 build only; later validation fixes and client build have separate hashes."
+  }
+}

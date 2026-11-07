@@ -148,6 +148,9 @@ func Open(path string, opts Options) (*Store, error) {
 	if e = ensurePublicMonitors(ctx, tx); e != nil {
 		return fail(e)
 	}
+	if e = ensureProjectGrants(ctx, tx); e != nil {
+		return fail(e)
+	}
 	if e = ensureResearchGoals(ctx, tx); e != nil {
 		return fail(e)
 	}
@@ -323,6 +326,19 @@ func (s *Store) Enqueue(ctx context.Context, spec TaskSpec) (task Task, replay b
 	return
 }
 func (s *Store) enqueueTaskTx(ctx context.Context, tx *sql.Tx, now time.Time, spec TaskSpec, bind func(*Task) error) (task Task, replay bool, err error) {
+	if spec.Kind == "project.snapshot" {
+		if _, e := decodeProjectInput(spec.Input); e != nil {
+			return task, false, e
+		}
+		current, _, e := projectTaskGrant(ctx, tx, Task{Kind: spec.Kind, Input: spec.Input}, now)
+		if e != nil {
+			return task, false, e
+		}
+		if !current {
+			return task, false, ErrConflict
+		}
+	}
+
 	spec.RequireApproval = spec.RequireApproval || generatedNetwork(spec.Kind, spec.SourceKey)
 	c, ok := s.capabilities[spec.Kind]
 	c = effectiveCapability(c, spec.RequireApproval)
@@ -455,6 +471,37 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				}
 			}
 			if t.Status != "running" {
+				if t.Kind == "project.snapshot" {
+					current, fresh, x := projectTaskGrant(ctx, tx, *t, now)
+					if x != nil {
+						return x
+					}
+					if !current {
+						if !outcomeUnknown(*t) {
+							if e = cancelTask(ctx, tx, t, now, "project_scope_changed"); e != nil {
+								return e
+							}
+						}
+						continue
+					}
+					if !fresh && (t.Status == "queued" || t.Status == "retry_wait" || t.Status == "blocked") && !outcomeUnknown(*t) {
+						if t.Status != "blocked" || t.ErrorCode != "project_companion_unavailable" {
+							t.Status = "blocked"
+							t.ErrorCode = "project_companion_unavailable"
+							if e = save(ctx, tx, t, now, "project_waiting", t.ErrorCode); e != nil {
+								return e
+							}
+						}
+						continue
+					}
+					if fresh && t.Status == "blocked" && t.ErrorCode == "project_companion_unavailable" {
+						t.Status = "queued"
+						t.ErrorCode = ""
+						if e = save(ctx, tx, t, now, "project_ready", ""); e != nil {
+							return e
+						}
+					}
+				}
 				if x := s.researchTaskCurrent(ctx, tx, *t); x != nil {
 					if !errors.Is(x, ErrConflict) {
 						return x
@@ -570,6 +617,23 @@ func (s *Store) Claim(ctx context.Context, worker string, ttl time.Duration) (cl
 				}
 				continue
 			}
+
+			if t.Kind == "project.snapshot" {
+				current, fresh, x := projectTaskGrant(ctx, tx, *t, now)
+				if x != nil {
+					return x
+				}
+				if !current || !fresh {
+					continue
+				}
+				busy, x := projectObservationBusy(ctx, tx, *t)
+				if x != nil {
+					return x
+				}
+				if busy {
+					continue
+				}
+			}
 			if !taskScopeSupported(t.Kind, c) {
 				t.Status = "blocked"
 				t.ErrorCode = "capability_scope_unsupported"
@@ -668,6 +732,13 @@ func (s *Store) Heartbeat(ctx context.Context, id, token string, ttl time.Durati
 		if !leased(t, token, now) {
 			return ErrConflict
 		}
+		current, fresh, projectErr := projectTaskGrant(ctx, tx, t, now)
+		if projectErr != nil {
+			return projectErr
+		}
+		if !current || !fresh {
+			return ErrConflict
+		}
 		end := now.Add(ttl)
 		t.LeaseExpiresAt = &end
 		return save(ctx, tx, &t, now, "heartbeat", "")
@@ -696,6 +767,14 @@ func (s *Store) Complete(ctx context.Context, id, token string, result Result) e
 		if !leased(t, token, now) {
 			return ErrConflict
 		}
+		current, fresh, projectErr := projectTaskGrant(ctx, tx, t, now)
+		if projectErr != nil {
+			return projectErr
+		}
+		if !current || !fresh {
+			return ErrConflict
+		}
+
 		if e = s.researchTaskCurrent(ctx, tx, t); e != nil {
 			return e
 		}
@@ -764,6 +843,18 @@ func (s *Store) Decide(ctx context.Context, id, digest string, approve bool, act
 		// identity before any reconciliation that could mutate the task.
 		if a.Status != "pending" || t.Status != "waiting_approval" || t.ApprovalID != a.ID {
 			return ErrConflict
+		}
+
+		currentProject, _, projectErr := projectTaskGrant(ctx, tx, t, now)
+		if projectErr != nil {
+			return projectErr
+		}
+		if !currentProject {
+			if e = cancelTask(ctx, tx, &t, now, "project_scope_changed"); e != nil {
+				return e
+			}
+			stale = true
+			return nil
 		}
 
 		if x := s.researchTaskCurrent(ctx, tx, t); x != nil {
@@ -869,6 +960,14 @@ func (s *Store) Retry(ctx context.Context, id string) error {
 		if e != nil {
 			return e
 		}
+		currentProject, _, projectErr := projectTaskGrant(ctx, tx, t, now)
+		if projectErr != nil {
+			return projectErr
+		}
+		if !currentProject {
+			return ErrConflict
+		}
+
 		if researchKind(t.Kind) || strings.HasPrefix(t.SourceKey, "research:") {
 			return ErrConflict
 		}

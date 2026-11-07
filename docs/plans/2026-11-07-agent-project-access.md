@@ -1,14 +1,14 @@
 # Atrium 项目级后台只读访问实施计划
 
-> **For agentic workers:** 使用 `superpowers:executing-plans` 按下列验收门逐项实施；若主协调者明确分配独立任务，可使用 `superpowers:subagent-driven-development`。本记录只完成设计，不启动实现或权限变更。
+> **For agentic workers:** 使用 `superpowers:executing-plans` 按下列验收门逐项实施；若主协调者明确分配独立任务，可使用 `superpowers:subagent-driven-development`。原始记录属于设计阶段；后续明确授权的实现和冻结契约见末尾追加记录，不从此文自动获得生产权限。
 
 **Goal:** 用户只选择一个项目目录后，让后台服务通过有界原生 companion 获取该项目的明确只读证据，不要求全磁盘访问、不改 TCC 数据库、不把读取许可变成源码外发许可。
 
 **Architecture:** 独立小型 macOS app 自己展示目录选择器、持有 app-scoped bookmark、恢复访问并执行固定读取。现有 Go daemon 保留任务、租约、审批及产物职责；它接收经过校验的结果，不接收或消费 companion 的 bookmark。首版保持同一 app 身份承担首次选择和后续读取，避免假定两个不同可执行程序能共享显式书签。
 
-**Tech Stack:** Swift / AppKit / Foundation / App Sandbox / ServiceManagement；现有 Go agentcore、agentruntime、agentserver；仅使用系统 API，首版无新的第三方库。
+**Tech Stack（当前实现）:** Objective-C / AppKit / Foundation / App Sandbox；ServiceManagement 登录集成尚未实现；现有 Go agentcore、agentruntime、agentserver；仅使用系统 API，首版无新的第三方库。
 
-**状态（2026-11-07）：** 设计记录。没有构建 companion、打开真实目录选择器、注册登录项或验证后台访问。真实项目选择需要用户本人完成系统 UI；已有用户项目只读授权不等于操作系统已授权。
+**状态（2026-11-07，更新）：** 已实现 Objective-C 原生导出器、客户端、持久项目 grant、任务/租约围栏与独立固定证书 TLS 通道，合成原型和自动测试已有局部证据。生产仍为 `c15ff64`，18 个任务契约；当前源码加入 `project.snapshot` 后为 19 个，尚未部署。完整 TLS 原生交互闭环以主协调者后续验收为准；未注册登录项，也未完成真实项目与稳定跨发布签名验收。已有用户项目只读授权不等于操作系统已经授权。
 
 ---
 
@@ -66,7 +66,7 @@
 3. 正式跨版本发布应保持受信签名身份与 bundle ID，并保留 app 容器。是否已有可用 Developer ID/开发签名、其更新和分发条件，当前未验证。没有稳定身份时，只交付技术原型和明确的重新选择限制，不偷偷创建自签名信任根。
 4. 同签名身份 A→B 升级、B→A 回滚、签名身份改变、bundle ID 改变分别实测。Apple 文档规定身份约束，但不能用这句话替代本机升级测试。[Apple bookmark API](https://developer.apple.com/documentation/Foundation/NSURL/bookmarkData(options:includingResourceValuesForKeys:relativeTo:))
 
-首版用 `SMAppService.mainApp` 注册同一 app 为登录项，由 app 自身提供选择目录、暂停、撤销、退出入口。隐藏窗口不等于退出进程；用户退出后能力明确 unavailable。不要声称 mainApp 注册具有已验证的崩溃自动拉起语义；若需要自动重启，单独验证并选定 Apple 支持的生命周期方案。退出登录后停止访问，后续登录再恢复；不提供登录前的系统 daemon 读取。[Apple SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice)、[注册行为](https://developer.apple.com/documentation/servicemanagement/smappservice/register())、[注销行为](https://developer.apple.com/documentation/servicemanagement/smappservice/unregister())
+后续计划用 `SMAppService.mainApp` 注册同一 app 为登录项（当前实现尚不注册登录项），由 app 自身提供选择目录、暂停、撤销、退出入口。隐藏窗口不等于退出进程；用户退出后能力明确 unavailable。不要声称 mainApp 注册具有已验证的崩溃自动拉起语义；若需要自动重启，单独验证并选定 Apple 支持的生命周期方案。退出登录后停止访问，后续登录再恢复；不提供登录前的系统 daemon 读取。[Apple SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice)、[注册行为](https://developer.apple.com/documentation/servicemanagement/smappservice/register())、[注销行为](https://developer.apple.com/documentation/servicemanagement/smappservice/unregister())
 
 `AssociatedBundleIdentifiers` 只帮助负责 app 的归属，不授予目录权限；后台项目授权失败不得用 Full Disk Access、`tccutil reset` 或写入 TCC 数据库补救。[Apple 文件权限说明](https://developer.apple.com/forums/thread/678819)
 
@@ -80,9 +80,9 @@ Git 状态是后续独立验收门，不能把普通导出成功标为 `repo.ins
 
 现有 `internal/agentruntime/tools.go` 的 `repo.inspect` 不能仅换成 companion 路径就宣称这些限制已经完成。首版新增独立 `project.snapshot` L1 profile，并在 UI 明确它是已选文件观察；后续 Git 验证成功再决定替换或扩展旧工具。
 
-## daemon 集成契约：建议值，实施前冻结
+## 原始 daemon 通道提案（已被文末 TLS 冻结契约取代）
 
-采用现有 loopback HTTP 服务的专用 companion client 通道，避免直接读取另一个 app 的受保护容器。companion 只连接安装时绑定的 `127.0.0.1:<port>`，禁 DNS、代理、跳转及外部 URL；不持有 dashboard 全权限 bearer token。
+最初提案采用现有 loopback HTTP 服务的专用 companion client 通道；安全审查确认 bearer 不能认证服务端，已改为独立 pinned TLS，以下保留设计沿革。原提案希望避免直接读取另一个 app 的受保护容器。companion 只连接安装时绑定的 `127.0.0.1:<port>`，禁 DNS、代理、跳转及外部 URL；不持有 dashboard 全权限 bearer token。
 
 可信本地安装过程自动建立一次性配对，再签发随机 256-bit 专用 token，只准读取本 companion 请求和提交对应响应；通过受控 stdin/FD 交付 bootstrap secret，不使用命令行、继承环境、URL query 或公开日志。此配对过程的 app 启动身份、容器写入与 FD 传递必须先在合成原型实测；若不能可靠自动配对，采用短时一次性本地配对 UI，而不是扩大 token 权限或默认放行同 UID 客户端。token 是本机协议能力，不是模型工具可读信息。
 
@@ -149,7 +149,7 @@ daemon 重启后遗失的短时 request slot 不恢复为成功；旧任务按�
 - [ ] 新建专用 token 的 scope 测试：不能访问 dashboard、通用任务 API、Outbox 或其他 companion 请求；配对值过期、重放、错误目标均失败。
 - [ ] 写真实 HTTP 回归：请求取消、Core lease 过期、daemon 重启、app 重启、重复响应、乱序 run、撤销 generation 后均不能旧响应完成新任务。
 - [ ] 所有请求/响应及 app 缓存有界；慢客户端与超限响应可取消。只对成功完整且 hash 匹配的结果创建产物。
-- [ ] 运行 `go test -race ./internal/agentcore ./internal/agentruntime ./internal/agentserver` 与对应 Swift 单元测试，进行一次合成真实 app→daemon→artifact 的全链路验证。
+- [ ] 运行 `go test -race ./internal/agentcore ./internal/agentruntime ./internal/agentserver` 与对应 Objective-C 单元测试，进行一次合成真实 app→daemon→artifact 的全链路验证。
 
 ### 5. 后台和真实项目一次性授权
 
@@ -168,7 +168,7 @@ daemon 重启后遗失的短时 request slot 不恢复为成功；旧任务按�
 
 - 当前是否具备可用于持续发布的稳定签名身份，尚未验证；不据此要求用户先购买开发者账号。
 - 同一 app 的实际后台启动方式能否持久恢复 scope，以及本机版本的容器/登录项行为，必须原型实测。
-- stdin/FD 自动配对在最终 app 启动身份下是否可靠，尚未验证；如果失败，不退回全权限 token 或未认证 loopback。
+- stdin/FD 自动配对未采用；当前使用显式导入私有配对文件，固定 TLS 叶证书与专用 token。不能回退全权限 token 或未认证 loopback。
 - 首版 login-item app 的意外退出恢复保证尚未确立；UI 必须显示失联。需要自动重启时，先补真实生命周期设计和测试。
 - 当前超时根因仍未确证。若不是 TCC，companion 可能不能解决；合成门失败时先诊断，不能直接要求更大权限。
 - 固定工作树读取不是原子 Git 快照；不将内容观察时间或 hash 当 commit 证明。现有 development.snapshot 固定 commit 路径的安全要求独立保留。
@@ -182,3 +182,59 @@ daemon 重启后遗失的短时 request slot 不恢复为成功；旧任务按�
 主协调者实际通过原生选择器选择唯一合成目录，观察到 scope 启动、固定文件 SHA 校验通过、写打开被拒绝、相邻文件读取被拒绝。退出 app 后经 LaunchServices 再次打开，新进程通过已保存的只读 app-scope bookmark 得到同样结果，随后退出。初次选择因临时目录 OS 别名两侧标准化不一致而被误拒；修正为两侧一致标准化，并追加精确 realpath 与非 symlink 目录检查。独立 Foundation 测试覆盖两种 OS 别名和其他目录拒绝；这不是完整恶意 symlink 套件验收。
 
 以上只证明当前同一 ad-hoc app 在**合成目录、交互选择及退出重开**下的 OS 权限边界。尚未验证真实项目、production daemon、后台 daemon 启动、登录/机器重启、崩溃恢复、更新回滚、长期签名身份或撤销协议，因此不勾选整组后台集成验收，也没有向 production 增加权限或启用能力。
+
+## 2026-11-07 第二切片冻结协议与实现分工
+
+状态更新：已经验证的仍是文末所述同一 ad-hoc 原生 app 的合成目录选择、只读访问和退出重开。正式原生实现使用 Objective-C / AppKit / Foundation，以避开本机 Swift 模块构建问题；不宣称已有稳定跨发布签名，也不把合成重开当作真实项目后台、登录或系统重启验收。无稳定签名不阻止源码及合成集成，但跨版本授权持久性继续列为未知。
+
+首版仅支持一个当前配置的项目、操作员明确请求的 `project.snapshot` L1；不加入通用模型 planner，不自动发模型任务，不运行 Git、项目代码或 shell。用户选择真实项目必须等完整 app 和合成通道验收完成后，再进行一次真实系统选择。
+
+### 纯导出协议与摘要
+
+原生纯导出器接口冻结为 `APCreateSelection(paths,error)` 与 `APExportDirectory(root,selection,timeout,cancelled,error)`；只输出 schema 1、profile `selected-text-v1`、selection_digest、observed_at、completed_at、files、coverage_complete。每个 file 为 path/bytes/sha256/text。成功必须全覆盖，失败整批返回固定错误码；不返回原始目录、bookmark、凭据或原始系统错误。15 秒是协作期限，不能保证中断阻塞中的内核调用；daemon 的绝对截止时刻是最终接收边界。
+
+selection_digest 是以下对象的 SHA-256：所有键按 ASCII 字典序、紧凑 UTF-8 JSON、无 slash escaping。路径排序后加入，组件仅允许 `[A-Za-z0-9][A-Za-z0-9._-]*`，最多 8 层、每路径 256 字节；敏感组件和后缀由纯验证器明确定义。两语言必须共享 canonical 原始字节与摘要 golden fixture，不能仅假定各自 JSON encoder 默认相同。
+
+```json
+{"limits":{"max_file_bytes":8192,"max_files":8,"max_response_bytes":65536,"max_total_bytes":32768},"paths":["README.md","src/main.go"],"profile":"selected-text-v1","schema":1}
+```
+
+通道请求固定 schema、instance_id、request_id、task_id、run_id、project_id、grant_generation、selection_digest、operation=`snapshot`、deadline_at。响应回显身份，成功时将纯导出 DTO 平铺到响应并带 outcome=`succeeded`，失败时 outcome=`failed`+固定 error_code+空 files；没有请求方选择路径或命令的字段。协议严格拒绝 duplicate keys、非法 null、未知字段、额外文件与超限；没有可领取请求的 poll 响应明确使用 request=null；原生 app 只对自己已确认的文件名单执行。原生单请求和 daemon 每项目单 slot 都有界。
+
+### 持久 grant，而非仅内存校验
+
+新增 additive schema-3 grant 表，仅存元数据。`ProjectScopeSpec{id,profile,selection_digest}` 是操作员配置；`ProjectGrant{project_id,profile,selection_digest,companion_id,state,generation,sequence,connected_until,updated_at}` 表示独立的本机读取许可。配对身份由受控安装产生，专用 token 不能调用 dashboard/Outbox/任意任务 API；真实目录及 bookmark 留在 app 容器。首版可用私有配置/明确本地配对交付 token，不必先实现通用网络配对服务，也不能通过参数、query、公开日志暴露它。
+
+Core 接口冻结：`SyncProjectScopes`、`ProjectGrants`、`BindProjectCompanion(projectID,companionID,expectedGeneration)`、`ApplyProjectGrant(companionID,update)`、`RenewProjectGrant(companionID,projectID,generation,selectionDigest)`、`ResetProjectConnections`、`ValidateProjectLease(taskID,runID,leaseToken)`。所有方法带 context；Bind/Apply/Renew 返回 ProjectGrant+error。Apply 的 update 为 project_id、selection_digest、state、sequence、expected_generation。
+
+- 配置新增始于 needs_selection；变更或移除提升 generation 并使旧 scope 无效。最多一个当前配置 scope，历史身份也有硬上限。
+- 配对使用新的随机 companion ID；替换配对提升 generation、清零该配对 sequence 并要求重新选择。旧 token/peer 不能更新新 grant。
+- app 的 sequence 在每次授权状态更新前持久化递增。active/paused/revoked/needs_selection 更新需同时匹配 expected_generation；成功提升 daemon generation。精确重复请求只返回原确认，不能重新延长 TTL；同 sequence 不同内容、旧 generation 或旧 companion 均拒绝。
+- active 更新和匹配的 Renew 使用 daemon 时间授予 30 秒连接新鲜度；心跳不提升 generation，不修改目录授权。启动 worker 前 Reset 清空新鲜度，再等本次进程真实连接；不在只读打开数据库时偷偷修改状态。
+- Task.Input 仅为 project_id/grant_generation/selection_digest。Enqueue 检查合法当前授权；Claim 在同事务核对配置、代次及连接新鲜度。active 但离线的任务等待、零 attempts，不阻塞其他能力。旧代次任务取消，不自动改写成新授权。
+- ValidateProjectLease 在同事务检查 task/run/token/期限及当前 grant，供 broker 的受信 closure 使用；lease token 不发给 native app。最终 Complete 再在保存成功 task+Run 的同一事务中核对 grant。这样撤销与完成有确定的事务先后顺序，不能出现“HTTP 已检查、随后撤销、最后仍完成”的窗口。
+- app 本地撤销先停止读取并移除 bookmark，发送新 sequence；只有收到 daemon 确认才能显示“服务端撤销已确认”。历史产物不被伪装成从未读取。重连优先同步撤销，不能先请求工作。
+- broker slot 是短期内存状态；instance_id 防重启重放，request/run/期限防取消、重试和乱序响应。只读请求不需要 runner 式外部副作用 ledger；任务和执行记录仍由既有 SQLite、租约、预算及有界重试保存。
+
+### 可独立实现与真实验收
+
+1. `internal/agentcore/project_{types,grants}.go` + tests，窄改 Store 的 Enqueue/Claim/Complete/Decide/Retry 和 project.snapshot profile；测试旧 schema3 升级、同配置不复活撤销、配对/代次/sequence 重放、离线零 attempts、无关任务排空、启动 TTL 重置、真正并发 revoke vs complete、旧审批/历史不被改写。
+2. `internal/agentproject/` 纯 selection/DTO/严格解码/broker，`internal/agentserver/project_companion.go` + tests；不反向依赖 Core 的纯模块。服务层验证独立凭据、限额、nonce、取消、旧实例、旧 run 和迟到响应；原生 token 与 dashboard token 双向隔离。
+3. 原生 Objective-C 只读导出器及合成安全测试由独立 agent 负责；原生协议 client 只连接固定 loopback 地址，禁代理和重定向。书签选择、恢复、退出及后续发布身份验证仍由完整 app 承担。
+4. root 负责 runtime/config glue：启动 freshness barrier、任务→broker→验证→私有 artifact→Core Complete。成功声明限于所选文件有时间范围的工作树观察；不称原子 Git snapshot、不称项目理解或 L5。
+5. 合成 E2E 使用实际 app 和本地 daemon：选择→grant→显式任务→后台只读导出→hash/完整性核验→本地产物；取消、离线、撤销、daemon/app 重启均有反例。实际项目仅在此通过后进行一次系统确认，首次仅读取名单内非敏感文件、零模型调用、无生产配置扩大。
+
+
+## 2026-11-07 安全审查后的最终 TLS 与配对契约
+
+普通 loopback HTTP + bearer 只验证请求方，不能防止本机另一进程占用已停止 daemon 的端口冒充服务端。最终实现不在 HTTP 看板承载 companion 通道：`listen` 保留普通看板，新增不同端口的 `project_listen`，两者均要求精确 IPv4 `127.0.0.1`。专用服务仅提供 `/api/project-companion/{grant,renew,poll,response}`，拒绝无 TLS 的请求及通用 dashboard API；普通看板也不回退代理 companion 请求。
+
+- 首次启用时，Go 在私有状态目录 `project-tls/`（0700）创建 `server-cert.pem` / `server-key.pem`（0600）；ECDSA P-256 自签单叶证书，IP SAN 为 `127.0.0.1`，用途仅 serverAuth，有效期 90 天，TLS 最低 1.3。没有系统或钥匙串信任根安装。
+- 后续启动复用同一证书与私钥；非私有、损坏、过期、缺失或身份不匹配材料导致启动失败，不静默换证。维修/轮换必须明确重新导出配对并在原生 app 核对。
+- 私有配对 JSON 固定字段：`schema:1`、`endpoint:https://127.0.0.1:PORT`、`server_cert_sha256`、`companion_id`、`project_id`、`token`、排序 `paths`、`selection_digest`、`grant_generation`、`sequence`。指纹为单个 CERTIFICATE PEM 解码后的精确 DER 字节 SHA-256；不能哈希 PEM 排版或把它当 SPKI 指纹。
+- 原生客户端在 TLS 握手中核对精确 leaf pin、有效期、IP SAN 和独立 server SSL policy；只信任该叶作为本次局部 anchor，禁止网络证书获取、系统认证回退、代理与重定向。验证后才发送 token 或文件正文。独立传输测试覆盖错 pin、错 IP、DNS 字面值/CN-only、过期/尚未生效证书以及同进程先成功再错 pin，拒绝时 HTTP 请求数为零。
+- 配对导出不得向未认证 HTTP 端口发送 dashboard token。最终导出方案只读取受保护的私有配置、专用凭据、证书及 SQLite 当前 grant，不读取 dashboard token、不请求网络、不修改身份或授权。mode=ro/query_only 的固定表只读事务包括当前 WAL；允许 SQLite 使用已有 SHM 读锁，不宣称所有共享内存字节绝不变化。WAL 模式缺少现有 WAL/SHM 时，在连接前拒绝，操作步骤要求先运行 daemon；检测到文件身份/sidecar 变化也拒绝结果。标准 SQLite 若与 daemon 删除 sidecar 恰好并发，可能创建协调文件后被检查拒绝，不能扩大为任意并发下文件系统零写承诺。导出不是连通性证明，随后 TLS/代次握手仍须通过。具体边界与回归以 `scripts/agent/project-pairing.py` 为准。
+- app 的 `Forget local pairing` 是明确人工操作：本地立即停止读取，原子写入不含凭据的 tombstone 并删除 bookmark；显示远端撤销尚未确认。它允许旧 token 或 scope 已失效时重新导入配对，新配对必须重新选目录，迟到旧确认不得恢复权限。它不代替远端 revoke，也不删除 daemon 已有历史产物。
+- 备份保存 grant/任务/运行历史及成果，不复制专用 token、TLS 证书/私钥或 app bookmark。默认恢复配置无项目 scope；实际恢复 daemon 在 worker 前退役旧 grant、清除连接新鲜度。真实临时 daemon 的合成回归验证成功快照/哈希保留、旧任务零 attempt 取消、Retry 拒绝及无 HTTP companion 回退。
+
+当前自动验证覆盖源码和合成状态，不能据此宣称生产已部署、真实项目已授权、跨发布书签稳定或登录/崩溃自动恢复已验收。后续任何完整原生 E2E 应记录所用二进制/协议版本、TLS 拒绝反例及临时进程清理，保留零模型调用和不修改源文件的边界。

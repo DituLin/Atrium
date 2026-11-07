@@ -8,6 +8,8 @@ Atrium Agent is a local task control service separate from Core. It observes exp
 
 This branch is under implementation and acceptance. It is not a completed autonomous steward. Implemented components include the ledger, dependency graph, bounded concurrency, leases/retries, human approval, private console, file perception, scoped MCP and draft/planning adapter protocols. Allowlisted HTTPS research, isolated browser reading and Atrium document parsers are integrated; the acceptance records in this directory define their scope. Live model, notification and deployment states are recorded separately.
 
+[Selected project-file access](project-access.en.md) is implemented in current source but is not deployed to production `c15ff64`. That release retains 18 task profiles; source now has 19 with `project.snapshot`. A native read-only directory bookmark, selection digest, durable grant generation, dedicated certificate-pinned TLS 1.3 channel and final completion transaction jointly constrain observation. Real-project access, login recovery and stable cross-release signing do not yet have complete acceptance; synthetic tests and source capability do not mean production permission is enabled.
+
 Model plans cannot grant permissions. Current model executors have no arbitrary shell, implicit MCP, user extensions or signed-in browser sessions. `delivery.review` approves local artifact delivery; it does not send email, publish a website or modify Core. Real external effects require separately controlled adapters and acceptance tests.
 
 ## Build and start
@@ -49,6 +51,7 @@ Task levels describe the host tool’s delivery scope. A separate advancement as
 
 - `context.digest`: extract open items from supplied text and write a verified artifact.
 - `repo.inspect`: execute a fixed read-only Git status command in the configured workspace.
+- `project.snapshot`: observe explicitly selected ordinary UTF-8 files through a separately authorized native companion and persist a complete, verified private artifact. Implemented in source, not deployed, and unavailable to the model planner.
 - `atrium.snapshot`: read context through the existing permission-filtered MCP.
 - `document.draft`: generate a draft through the configured Pi or Codex adapter.
 - `task.plan`: generate and persist a bounded task graph.
@@ -100,4 +103,4 @@ The end-to-end script uses synthetic data, real processes and HTTP to check disc
 
 See the [browser guide](browser.en.md) for configuration and network limits. If a proxy supplies synthetic DNS answers, `research_ips` may contain operator-verified public addresses only; HTTPS hostname verification remains enabled. Update configuration and restart when a pin expires instead of allowing private networks.
 
-Related: [task assessment](task-assessment.en.md), [structured Atrium context](atrium-context.en.md), [isolated development environment](isolated-runner.en.md), [acceptance record](acceptance.en.md), [fixed-commit releases](../../deploy/agent/release.en.md), [ecosystem research](../research/2026-11-06-agent-ecosystem.en.md), [local capabilities](capabilities.en.md), [implementation plan](../plans/2026-11-06-atrium-agent.md).
+Related: [selected project-file access](project-access.en.md), [task assessment](task-assessment.en.md), [structured Atrium context](atrium-context.en.md), [isolated development environment](isolated-runner.en.md), [acceptance record](acceptance.en.md), [fixed-commit releases](../../deploy/agent/release.en.md), [ecosystem research](../research/2026-11-06-agent-ecosystem.en.md), [local capabilities](capabilities.en.md), [implementation plan](../plans/2026-11-06-atrium-agent.md).

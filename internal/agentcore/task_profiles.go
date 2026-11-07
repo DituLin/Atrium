@@ -19,6 +19,8 @@ type TaskProfile struct {
 const taskProfileVersion = "bounded-deliverables-v1"
 
 var taskProfiles = map[string]TaskProfile{
+	"project.snapshot": {Category: "repository", WorkStage: "collect", DefaultLevel: 1, Scope: "Observe explicitly selected ordinary UTF-8 project files through a separately authorized read-only native companion", Checks: []string{"current_project_grant", "exact_file_selection", "bounded_complete_observation", "artifact_hashes"}, Gaps: []string{"worktree_atomicity_unverified", "git_commit_not_verified", "project_understanding_unverified", "external_disclosure_not_authorized"}},
+
 	"public.research.plan":       {Category: "research", WorkStage: "analyze", DefaultLevel: 2, Scope: "Produce a bounded public package analysis plan", Checks: []string{"bound_public_evidence", "plan_schema"}, Gaps: []string{"plan_effectiveness_unverified", "goal_completion_unverified"}},
 	"public.research.analyze":    {Category: "research", WorkStage: "produce", DefaultLevel: 3, Scope: "Analyze one bound public package source", Checks: []string{"bound_public_evidence", "output_schema"}, Gaps: []string{"content_truth_unverified", "human_acceptance_required"}},
 	"public.research.synthesize": {Category: "research", WorkStage: "produce", DefaultLevel: 3, Scope: "Synthesize bounded package evidence and unverified recommendations", Checks: []string{"bound_public_evidence", "output_schema"}, Gaps: []string{"content_truth_unverified", "human_acceptance_required"}},

@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "started_at": "2026-11-07T00:42:01.515471+00:00",
+  "synthetic_only": true,
+  "passed": true,
+  "observations": [
+    {
+      "task_id": "01M6SQAD8704THXDFHJRQ3HCBP",
+      "run_id": "01M6SQADSG8VZFN8C6WKBR35N2",
+      "generation": 3,
+      "instance_id": "df522d11c44d7ff08e9a7dbfdc5cd45122b6299a5107795e40c020669296b95b",
+      "request_id": "3a1ebffc1148e9849af24c6302fbf41616f4b783e03e7923497583fb0a414354",
+      "artifact_sha256": "597282bf02a56ce41c9d33f77a39c4ac2077084d446f631231268ed85e33bf54",
+      "files": [
+        {
+          "bytes": 70,
+          "path": "README.md",
+          "sha256": "b7e74ca3c07774424cae22759d2a01541a1c8e44d7b3036c00aef43682b66ed1"
+        },
+        {
+          "bytes": 29,
+          "path": "src/main.go",
+          "sha256": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+        }
+      ]
+    },
+    {
+      "task_id": "01M6SQASECZ3GM6XHZ51JA1NA2",
+      "run_id": "01M6SQATGE43C9Z143KP7XF4KB",
+      "generation": 3,
+      "instance_id": "d3ef8e4bf2957858f32b85286536364bb3a25c8de9bc2843ac1f591430fc7290",
+      "request_id": "ca046cda06b60436f3241a1abcaa593b29d423cdb833f927fc461108c115b57c",
+      "artifact_sha256": "49cd7cbc6c94e8a0b4de6b45181f3fcf9b4c3fdc1c8bb11073af6b191fea8118",
+      "files": [
+        {
+          "bytes": 70,
+          "path": "README.md",
+          "sha256": "b7e74ca3c07774424cae22759d2a01541a1c8e44d7b3036c00aef43682b66ed1"
+        },
+        {
+          "bytes": 29,
+          "path": "src/main.go",
+          "sha256": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+        }
+      ]
+    },
+    {
+      "task_id": "01M6SQC269C6NJ859Y5B4XC25R",
+      "run_id": "01M6SQC2HNAKR6X5XGD7WX1653",
+      "generation": 5,
+      "instance_id": "d3ef8e4bf2957858f32b85286536364bb3a25c8de9bc2843ac1f591430fc7290",
+      "request_id": "79aee88afa7b776ad1ada2ea9fb2705de0348013fa5d76028dae3244b5780dfd",
+      "artifact_sha256": "7b1e56f856b0061724bb1d979814ea022ae905b6560190517ba593a1ffd8f6d8",
+      "files": [
+        {
+          "bytes": 70,
+          "path": "README.md",
+          "sha256": "b7e74ca3c07774424cae22759d2a01541a1c8e44d7b3036c00aef43682b66ed1"
+        },
+        {
+          "bytes": 29,
+          "path": "src/main.go",
+          "sha256": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+        }
+      ]
+    }
+  ],
+  "successful_tasks": 3,
+  "runs": 3,
+  "model_calls": 0,
+  "restart_instance_rotated": true,
+  "dedicated_tls_leaf_pin_verified": true,
+  "wrong_tls_pin_rejected": true,
+  "plaintext_companion_route_absent": true,
+  "restart_tls_identity_preserved": true,
+  "pause_stale_rejected": true,
+  "resume_new_generation": true,
+  "revoke_stale_rejected": true,
+  "synthetic_sources_unchanged": true,
+  "authority_scope": "Only the newly created synthetic directory selected in the native app",
+  "finished_at": "2026-11-07T00:45:21.363559+00:00",
+  "temporary_daemon_stopped": true,
+  "component": "project-companion",
+  "verification_kind": "real_native_synthetic_only",
+  "daemon_binary_sha256": "eab09efe2858c1c094c7f37c88b013bfb724e5bc35a39f7a21b9c39deef5e752",
+  "native_binary_sha256": "b99eb4cd121035d4e7845a84e6be8210b3d147821f4088127fe221aa26b3b52a",
+  "native_relaunch": {
+    "pairing_reconnected": true,
+    "file_read_after_relaunch": false,
+    "generation": 5,
+    "sequence": 3
+  },
+  "native_final_revocation": {
+    "acknowledged": true,
+    "generation": 6,
+    "sequence": 4
+  },
+  "native_forget_confirmed": true,
+  "native_exit_confirmed": true,
+  "temporary_http_and_tls_listeners_closed": true,
+  "synthetic_pairing_files_removed": true,
+  "private_sources_accessed": false,
+  "production_changed": false,
+  "limitations": [
+    "Only newly created synthetic files were selected in the native app.",
+    "Native relaunch verified restored pairing and fresh TLS renewal, not another file read.",
+    "This live binary predates the subsequent heartbeat fence and Unicode separator size regressions; those require separate test evidence.",
+    "No real project permission, stable signed identity, notarization or general L5 capability is claimed."
+  ]
+}

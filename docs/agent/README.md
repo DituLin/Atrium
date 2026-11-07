@@ -8,6 +8,8 @@ Atrium Agent 是独立于 Core 的本地任务控制服务。它从明确配置�
 
 此分支正在建设和验收中，不能把它理解为已经完成全部自主管家能力。已经实现任务账本、依赖任务图、有限并发、租约与重试、人工确认、私有看板、文件感知、受限 MCP、文档草稿和计划适配协议。已接入白名单 HTTPS 检索、隔离浏览器读取及 Atrium 文档解析器；具体范围见本目录的验收记录。实际模型、通知和部署状态也分别记录。
 
+[项目选定文件访问](project-access.md)已在当前源码实现，尚未部署到生产 `c15ff64`。生产版本保留 18 个任务契约；源码新增 `project.snapshot` 后为 19 个。原生只读目录书签、名单摘要、持久授权代次、独立 TLS 1.3 证书固定通道和最终完成事务共同限定读取范围。当前没有真实项目、登录恢复或稳定跨发布签名的完整验收；合成测试和源码能力不能写成生产权限已经启用。
+
 模型给出的计划不能授予权限。现有模型执行器没有任意 shell、隐式 MCP、用户扩展或浏览器登录会话。`delivery.review` 确认的是本地成果交付，不会发送邮件、发布网页或修改 Core。真实对外操作需要单独实现受控适配器和相应验收。
 
 ## 构建和启动
@@ -49,6 +51,7 @@ python3 scripts/agent/doctor.py
 
 - `context.digest`：从提供的文本整理待办并写入可核验产物。
 - `repo.inspect`：在固定工作区执行固定的只读 Git 状态查询。
+- `project.snapshot`：经独立授权的原生助手观察明确选定的普通 UTF-8 文件，校验完整性后生成私有产物；源码已实现、生产未部署，不开放给模型规划器。
 - `atrium.snapshot`：通过现有权限过滤的 MCP 读取上下文。
 - `document.draft`：通过配置的 Pi 或 Codex 适配器生成草稿。
 - `task.plan`：生成并持久化受限任务图。
@@ -100,4 +103,4 @@ python3 scripts/agent/e2e.py --binary /absolute/path/to/bin/atrium-agent
 
 浏览器配置及网络限制见[浏览器说明](browser.md)，主机出现代理合成 DNS 时，`research_ips` 只允许操作员核实过的公网地址，仍验证 HTTPS 主机名；地址失效应更新配置并重启，不能放开私网访问。
 
-相关材料：[任务判断](task-assessment.md)、[结构化 Atrium 上下文](atrium-context.md)、[隔离研发环境](isolated-runner.md)、[验收记录](acceptance.md)、[固定提交发布](../../deploy/agent/release.md)、[生态调研](../research/2026-11-06-agent-ecosystem.md)、[本机能力发现](capabilities.md)、[实施计划](../plans/2026-11-06-atrium-agent.md)。
+相关材料：[项目选定文件访问](project-access.md)、[任务判断](task-assessment.md)、[结构化 Atrium 上下文](atrium-context.md)、[隔离研发环境](isolated-runner.md)、[验收记录](acceptance.md)、[固定提交发布](../../deploy/agent/release.md)、[生态调研](../research/2026-11-06-agent-ecosystem.md)、[本机能力发现](capabilities.md)、[实施计划](../plans/2026-11-06-atrium-agent.md)。

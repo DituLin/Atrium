@@ -65,6 +65,12 @@ class ReleaseTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(name)
         (source / 'auth.json').write_text('synthetic-secret')
+        for name in ('state/project-tls/server-key.pem', 'state/peer.json',
+                     'adapters/project-companion/pairing.json',
+                     'adapters/project-companion/Generated.app/Contents/private.json'):
+            private = source / name
+            private.parent.mkdir(parents=True, exist_ok=True)
+            private.write_text('synthetic-secret')
         release.copy_files(source, output)
         self.assertEqual({p.relative_to(output).as_posix() for p in output.rglob('*') if p.is_file()}, set(release.FILES))
         target = source / release.FILES[0]
@@ -92,6 +98,32 @@ class ReleaseTests(unittest.TestCase):
             if guide.is_file() and guide.suffix in ('.md', '.json'):
                 relative = guide.relative_to(repository)
                 self.assertEqual((output / relative).read_bytes(), guide.read_bytes(), str(relative))
+
+    def test_companion_release_is_complete_without_generated_identity(self):
+        repository = HERE.parents[1]
+        output = self.root / 'companion-runtime'
+        output.mkdir()
+        release.copy_files(repository, output)
+        native = repository / 'adapters/project-companion'
+        for path in native.rglob('*'):
+            if path.is_file() and path.suffix in ('.m', '.h', '.py', '.md', '.json', '.entitlements'):
+                relative = path.relative_to(repository)
+                self.assertIn(str(relative), release.FILES)
+                self.assertEqual((output / relative).read_bytes(), path.read_bytes())
+        for relative in ('adapters/project-companion/build.py', 'scripts/agent/project-pairing.py',
+                         'scripts/agent/project-companion-e2e.py'):
+            result = subprocess.run([sys.executable, '-I', '-B', str(output / relative), '--help'],
+                                    cwd=output, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+        checked = subprocess.run(['sh', '-n', str(output / 'deploy/agent/build-project-companion.sh')], capture_output=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr.decode())
+        self.assertEqual(len(release.FILES), len(set(release.FILES)))
+        # Runtime credentials, TLS private identity, generated app bundles and
+        # user-selected data must never enter the explicit source allowlist.
+        for name in release.FILES:
+            self.assertNotIn('project-tls/', name)
+            self.assertNotIn('.app/', name)
+            self.assertFalse(name.endswith(('.pem', '.key', '/pairing.json', '/peer.json', '/dashboard.token')))
 
     def test_source_license_and_ancestor_symlinks_rejected(self):
         source = self.root / 'linked-source'

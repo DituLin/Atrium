@@ -8,6 +8,8 @@ A task level describes the deliverable an implemented tool can produce. Its adva
 
 ## Host categories and default levels
 
+This table describes 19 profiles in current source. Production `c15ff64` has 18, including the four `public.research.*` profiles; the added `project.snapshot` and native channel are not deployed. A profile count is not a count of configured or executable capabilities.
+
 New tasks derive their category and level from a fixed host tool contract. A caller's `category` cannot change the trusted category of a known tool. Models cannot declare acceptance or promote themselves to a higher level.
 
 | Tool | Category | Work stage | Default level |
@@ -16,8 +18,13 @@ New tasks derive their category and level from a fixed host tool contract. A cal
 | `research.fetch`, `browser.inspect` | `research` | `collect` | L1 |
 | `public.monitor.fetch` | `research` | `collect` | L1 |
 | `public.monitor.report` | `research` | `produce` | L3 |
+| `public.research.plan` | `research` | `analyze` | L2 |
+| `public.research.analyze` | `research` | `produce` | L3 |
+| `public.research.synthesize` | `research` | `produce` | L3 |
+| `public.research.verify` | `research` | `verify` | L3 |
 | `document.extract` | `document` | `collect` | L1 |
 | `repo.inspect` | `repository` | `collect` | L1 |
+| `project.snapshot` | `repository` | `collect` | L1 |
 | `atrium.snapshot` | `context` | `collect` | L1 |
 | `development.snapshot` | `development` | `collect` | L1 |
 | `task.plan` | `planning` | `analyze` | L2 |
@@ -29,6 +36,10 @@ New tasks derive their category and level from a fixed host tool contract. A cal
 L1 collects, organizes or extracts explicit material; L2 provides bounded analysis and plans; L3 produces intermediate artifacts. The current L4 implementation covers only local delivery with human confirmation after complete artifacts are prepared. **No built-in tool defaults to L5**: no current task type proves personal-goal completion, autonomous result verification and final business delivery together.
 
 The two public-monitor tasks are created only by the host for registered ongoing goals; model plans and the manual task endpoint cannot create them. `public.monitor.fetch` reads a public source bound to the current goal generation. `public.monitor.report` verifies all source artifacts and produces a local report. A cycle becomes `accepted` only after its complete evidence and report are accepted again; this neither promotes a task to L5 nor ends the ongoing goal. Task `finished` and cycle `accepted` are different states. See [ongoing public-source monitoring](public-monitoring.en.md) for cycle state, change evidence and pause/resume controls.
+
+The four `public.research.*` profiles are host-created only for registered research goals: planning is L2; single-source analysis, synthesis and field verification are L3. `verify` checks consistency of selected public package fields, source hashes and citation coverage; it does not establish source truth, reasoning correctness or recommendation effectiveness. Model steps retain Outbox disclosure gates, and human-reviewed local delivery of one research run does not end the ongoing goal. See [public evidence research](public-research.en.md).
+
+`project.snapshot` is an L1 file observation: it checks the current grant, exact selection, complete bounded response and artifact hashes, without proving cross-file atomicity, a Git commit or project understanding. It accepts explicit operator tasks and is unavailable to the model planner. Directory permission is not external-disclosure consent. See [project access](project-access.en.md).
 
 A new task requesting a `requested_level` below the tool's actual scope is rejected. Draft generation cannot simply be labeled L1 while proceeding unchanged. A capability ceiling below the required scope also rejects new tasks and prevents existing pending tasks from executing; approval or retry cannot bypass it. Already running work retains its original approved scope.
 
@@ -46,6 +57,8 @@ The assessment reads the task, durable dependencies, current capability policy, 
 | `waiting_retry` | Backoff or lease recovery must occur first |
 | `needs_approval` | Valid consent is absent, expired, or bound to different policy or evidence |
 | `needs_configuration` | A capability is unregistered, unconfigured or below scope, or a blocked state requires explicit retry |
+| `needs_selection` | The project task’s grant generation, selection or state is no longer valid; explicit selection/authorization is needed, without upgrading old tasks to new authority |
+| `waiting_companion` | Current project authorization is valid, but the companion is offline or another observation for that project is running; waiting itself consumes no new attempt |
 | `needs_replan` | Source generation, freshness or legacy source binding no longer satisfies execution requirements |
 | `needs_outcome_review` | An external or sensitive execution has an uncertain outcome; inspect effects first |
 | `running` | The claimed task is still running |
@@ -53,6 +66,8 @@ The assessment reads the task, durable dependencies, current capability policy, 
 | `stopped` | The task failed, was cancelled, exhausted attempts or otherwise cannot proceed automatically |
 
 `reasons` can contain multiple causes. Each has a fixed `code`, an `owner` (`system`, `human` or `wait`) and an optional `related_id`. For example, unfinished dependencies may produce both `dependency_pending` and `approval_after_dependencies`; consent cannot be granted before complete evidence exists. Reasons never copy arbitrary task errors, model results or private source content.
+
+`needs_selection` uses the fixed reason `project_scope_changed`; `waiting_companion` uses `project_companion_unavailable` or `project_observation_active`. An `active` grant and an unexpired `connected_until` are distinct facts. Service startup clears connection freshness; reconnecting does not itself change grant generation. Claim and Complete must recheck these facts; assessment neither renews nor grants file access. An old-scope task already cancelled by the scheduler remains terminal.
 
 Assessment does not reopen completed, cancelled or running records. Expired context does not erase historical results. Uncertain effects are not disguised as ordinary cancellation or automatic retry.
 
