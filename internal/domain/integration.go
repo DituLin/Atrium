@@ -1,10 +1,13 @@
 package domain
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
+
+var iotIntegrationID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)
 
 // IntegrationPolicy is an explicit allowlist. Empty lists grant no access.
 type IntegrationPolicy struct {
@@ -13,6 +16,8 @@ type IntegrationPolicy struct {
 	SourceIDs    []string `json:"source_ids"`
 	MemberIDs    []string `json:"member_ids,omitempty"`
 	HouseholdIDs []string `json:"household_ids,omitempty"`
+	ReadingIDs   []string `json:"reading_ids,omitempty"`
+	ActionIDs    []string `json:"action_ids,omitempty"`
 }
 
 // Allows reports explicit permission membership.
@@ -36,8 +41,8 @@ func (p IntegrationPolicy) AllowsHousehold(id string) bool {
 
 // Validate rejects ambiguous, duplicate, wildcard and oversized entries.
 func (p IntegrationPolicy) Validate() error {
-	valid := []string{"home.read", "nas.read", "photos.read", "screens.read", "screens.control", "commands.read", "family.read", "family.write", "archive.read", "archive.ingest", "archive.organize", "archive.analyze"}
-	for _, list := range [][]string{p.Permissions, p.ScreenIDs, p.SourceIDs, p.MemberIDs, p.HouseholdIDs} {
+	valid := []string{"home.read", "nas.read", "photos.read", "screens.read", "screens.control", "commands.read", "family.read", "family.write", "archive.read", "archive.ingest", "archive.organize", "archive.analyze", "iot.read", "iot.control", "feedings.read", "archive.member.search", "archive.member.evidence"}
+	for _, list := range [][]string{p.Permissions, p.ScreenIDs, p.SourceIDs, p.MemberIDs, p.HouseholdIDs, p.ActionIDs} {
 		if len(list) > 128 {
 			return Errorf(CodeInvalidRequest, "policy allowlist exceeds 128 entries")
 		}
@@ -47,6 +52,22 @@ func (p IntegrationPolicy) Validate() error {
 				return Errorf(CodeInvalidRequest, "invalid or duplicate policy entry")
 			}
 			seen[v] = true
+		}
+	}
+	if len(p.ReadingIDs) > 128 {
+		return Errorf(CodeInvalidRequest, "reading allowlist exceeds 128 entries")
+	}
+	seen := map[string]bool{}
+	for _, id := range p.ReadingIDs {
+		device, metric, ok := strings.Cut(id, ".")
+		if !ok || !iotIntegrationID.MatchString(device) || !iotIntegrationID.MatchString(metric) || seen[id] {
+			return Errorf(CodeInvalidRequest, "invalid or duplicate reading ID")
+		}
+		seen[id] = true
+	}
+	for _, id := range p.ActionIDs {
+		if !iotIntegrationID.MatchString(id) {
+			return Errorf(CodeInvalidRequest, "invalid action ID")
 		}
 	}
 	for _, v := range p.Permissions {
@@ -105,7 +126,7 @@ func (p IntegrationPolicy) AllowsArchive(permission, household string) bool {
 		return false
 	}
 	switch permission {
-	case "archive.read", "archive.ingest", "archive.organize":
+	case "archive.read", "archive.ingest", "archive.organize", "archive.member.search", "archive.member.evidence":
 		return p.Allows(permission)
 	case "archive.analyze":
 		return p.Allows(permission) && p.Allows("archive.read")

@@ -78,6 +78,8 @@ SQLite, indexes, original buffers and caches reside on the local disk; SQLite is
 
 A separate [Atrium Agent service](docs/agent/README.en.md) adds a private task ledger, L1–L5 policy, dependency graphs and parallel workers, Inbox/Outbox, authenticated console, artifact verification, retries and recovery. It reuses existing MCP and document parsers, generates plans/drafts through bounded Pi/Codex adapters, and reads explicitly allowed public web sources.
 
+The [Atrium local assistant CLI](docs/ops/assistant-cli.en.md) provides scoped device readings, IoT actions, feeding records, and member archive queries for Muse and other assistants.
+
 [Public evidence research](docs/agent/public-research.en.md) passed real Codex planning, parallel analyses, field verification, simulated human-reviewed local delivery and scheduled follow-up in an isolated service. Goals, research runs and tasks persist separately with bounded revisions. Fixed release `c15ff64` is deployed, with the production plan awaiting Outbox consent; model recommendations remain unverified.
 
 [Selected project-file access](docs/agent/project-access.en.md) is implemented in the current source: a native companion uses a dedicated certificate-pinned local HTTPS channel to produce private L1 observations from an explicit file list, with pause, revocation and grant-generation checks. It is not deployed: production `c15ff64` has 18 task profiles; current source has 19 after adding `project.snapshot`. Real-project authorization, cross-release signing and login recovery still need separate acceptance. Directory-read permission does not authorize external model disclosure.

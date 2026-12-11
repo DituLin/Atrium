@@ -184,7 +184,7 @@ func (c *Config) normalize() error {
 			return err
 		}
 	}
-	for _, p := range []*string{&c.IoT.HomeAssistant.TokenFile, &c.IoT.HomeAssistant.CAFile} {
+	for _, p := range []*string{&c.IoT.HomeAssistant.TokenFile, &c.IoT.HomeAssistant.CAFile, &c.IoT.HomeAssistant.Control.TokenFile} {
 		if *p != "" {
 			if strings.TrimSpace(*p) == "" {
 				return errors.New("iot: token_file and ca_file must not be whitespace-only")

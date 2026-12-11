@@ -18,11 +18,12 @@ type IoT struct {
 
 // HomeAssistant identifies one source and its explicitly allowed devices.
 type HomeAssistant struct {
-	ID        string      `yaml:"id"`
-	URL       string      `yaml:"url"`
-	TokenFile string      `yaml:"token_file"`
-	CAFile    string      `yaml:"ca_file,omitempty"`
-	Devices   []IoTDevice `yaml:"devices"`
+	Control   HomeAssistantControl `yaml:"control,omitempty"`
+	ID        string               `yaml:"id"`
+	URL       string               `yaml:"url"`
+	TokenFile string               `yaml:"token_file"`
+	CAFile    string               `yaml:"ca_file,omitempty"`
+	Devices   []IoTDevice          `yaml:"devices"`
 }
 
 // IoTDevice gives a source device a stable public identity and room.
@@ -32,11 +33,14 @@ type IoTDevice struct {
 	RoomID       string          `yaml:"room_id"`
 	RoomName     string          `yaml:"room_name"`
 	Capabilities []IoTCapability `yaml:"capabilities"`
+	Aliases      []string        `yaml:"aliases,omitempty"`
+	RoomAliases  []string        `yaml:"room_aliases,omitempty"`
 }
 
 // IoTCapability binds one public capability to a source entity or attribute.
 type IoTCapability struct {
-	Name string `yaml:"name,omitempty"`
+	Reading *IoTReading `yaml:"reading,omitempty"`
+	Name    string      `yaml:"name,omitempty"`
 	// Unit overrides provider units for attributes with no unit metadata.
 	Unit      string            `yaml:"unit,omitempty"`
 	ID        string            `yaml:"id"`
@@ -54,7 +58,7 @@ var haAttribute = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 // are validated even while disabled so enabling cannot activate ambiguous mappings.
 func (c IoT) Validate() error {
 	h := c.HomeAssistant
-	if !c.Enabled && h.ID == "" && h.URL == "" && h.TokenFile == "" && h.CAFile == "" && len(h.Devices) == 0 {
+	if !c.Enabled && h.ID == "" && h.URL == "" && h.TokenFile == "" && h.CAFile == "" && len(h.Devices) == 0 && !h.Control.Enabled && h.Control.TokenFile == "" && len(h.Control.Actions) == 0 {
 		return nil
 	}
 	var errs []error
@@ -145,6 +149,12 @@ func (c IoT) Validate() error {
 				add("%s.values is only supported for operating_state", q)
 			}
 		}
+	}
+	if err := h.ValidateControl(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := h.ValidateReadings(); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

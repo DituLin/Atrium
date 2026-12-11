@@ -78,6 +78,8 @@ SQLite、索引、原件缓冲及缓存位于本机磁盘，SQLite 不放在 SMB
 
 新增独立的 [Atrium Agent 服务](docs/agent/README.md)：私有任务账本、L1–L5 策略、依赖图与并行 worker、Inbox/Outbox、受鉴权看板、产物校验、重试和恢复。它可复用现有 MCP 与文档解析器，通过受限 Pi/Codex 适配器生成计划和草稿，并读取明确获准的公开网页。
 
+[Atrium 本机助手 CLI](docs/ops/assistant-cli.md)为 Muse 等助手提供受限的设备读数、IoT 动作、喂养和成员档案查询。
+
 [公开证据研究](docs/agent/public-research.md)已在隔离服务通过真实 Codex 规划、并行分析、字段核验、模拟人工本地交付和定时跟进验收。目标、研究运行与任务分别持久化，支持有限修订；固定版本 `c15ff64` 已部署，生产计划等待 Outbox 确认；模型建议仍未验证。
 
 [项目选定文件访问](docs/agent/project-access.md)已在当前源码实现：原生助手通过独立证书固定的本机 HTTPS 通道，按明确名单生成 L1 私有观察产物，支持暂停、撤销和授权代次校验。此功能尚未部署；生产 `c15ff64` 为 18 个任务契约，当前源码加入 `project.snapshot` 后为 19 个。真实项目授权、跨版本签名和登录恢复尚待独立验收，目录读取许可不授予模型外发权限。

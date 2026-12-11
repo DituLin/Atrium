@@ -1479,6 +1479,1085 @@
           }
         }
       }
+    },
+    "/api/v1/integrations/readings": {
+      "get": {
+        "summary": "List authorized observations",
+        "description": "Requires iot.read.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "readings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      "required": [
+                        "readings"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "room",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/readings/{id}": {
+      "get": {
+        "summary": "Read one authorized observation",
+        "description": "Requires iot.read.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AssistantReading"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/members": {
+      "get": {
+        "summary": "Discover authorized family members",
+        "description": "Requires feedings.read, archive.member.search or archive.member.evidence.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/feedings": {
+      "get": {
+        "summary": "List current feeding records",
+        "description": "Requires feedings.read.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/feedings/summary": {
+      "get": {
+        "summary": "Summarize amounts recorded for one household day",
+        "description": "Requires feedings.read.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/assistant-archives/search": {
+      "get": {
+        "summary": "Search summaries for one confirmed member",
+        "description": "Requires archive.member.search.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/assistant-archives/documents/{id}/evidence": {
+      "get": {
+        "summary": "Read evidence for a confirmed member document",
+        "description": "Requires archive.member.evidence.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/actions": {
+      "get": {
+        "summary": "Discover authorized typed actions",
+        "description": "Requires iot.control.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "room",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/actions/{id}": {
+      "post": {
+        "summary": "Request an idempotent device action",
+        "description": "Requires iot.control.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/IoTActionOperation"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          },
+          "202": {
+            "description": "Awaiting operator approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/IoTActionOperation"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request identity, action or approval scope conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "boolean",
+                      "integer"
+                    ]
+                  }
+                },
+                "required": [
+                  "request_id",
+                  "value"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/actions/operations/{id}": {
+      "get": {
+        "summary": "Read an authorized action operation",
+        "description": "Requires iot.control.",
+        "tags": [
+          "integration"
+        ],
+        "security": [
+          {
+            "integrationBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/IoTActionOperation"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/iot/actions/operations/{id}": {
+      "get": {
+        "summary": "Inspect an operation before approval",
+        "description": "Requires admin.",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/IoTActionOperation"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/iot/actions/operations/{id}/approve": {
+      "post": {
+        "summary": "Approve a single operation",
+        "description": "Requires admin.",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "const": "1"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availability": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/IoTActionOperation"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "observed_at",
+                    "availability",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Inactive or missing credential"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown or unauthorized object"
+          },
+          "409": {
+            "description": "Request identity, action or approval scope conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "confirm"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1518,7 +2597,12 @@
                 "archive.read",
                 "archive.ingest",
                 "archive.organize",
-                "archive.analyze"
+                "archive.analyze",
+                "iot.read",
+                "iot.control",
+                "feedings.read",
+                "archive.member.search",
+                "archive.member.evidence"
               ]
             },
             "description": "Omitted, null and empty arrays all grant no access."
@@ -1568,6 +2652,32 @@
               "maxLength": 128
             },
             "description": "Explicit existing household IDs. Omitted, null or empty denies all archive access. Ingest delegates automatic parsing/classification/entity/fact work; organize grants manual corrections; analysis requires read plus analyze. These scopes do not alter member/screen/source grants."
+          },
+          "reading_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,127}\\.[a-z0-9][a-z0-9_-]{0,127}$"
+            },
+            "description": "Exact resource IDs. Omitted, null and empty grant no access."
+          },
+          "action_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$"
+            },
+            "description": "Exact resource IDs. Omitted, null and empty grant no access."
           }
         },
         "required": []
@@ -2307,6 +3417,179 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "AssistantReading": {
+        "type": "object",
+        "properties": {
+          "reading_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "stale",
+              "unavailable",
+              "unknown"
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "boolean",
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "sampled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "source_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reading_id",
+          "label",
+          "metric",
+          "availability",
+          "value",
+          "unit",
+          "sampled_at",
+          "source_updated_at",
+          "confirmed_at",
+          "received_at"
+        ]
+      },
+      "IoTActionOperation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "action_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "room_id": {
+            "type": "string"
+          },
+          "room": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "verification": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "boolean",
+              "integer"
+            ]
+          },
+          "observed_value": {
+            "type": [
+              "boolean",
+              "integer"
+            ]
+          },
+          "status": {
+            "enum": [
+              "awaiting_approval",
+              "expired",
+              "succeeded",
+              "unknown"
+            ]
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "action_id",
+          "device_id",
+          "kind",
+          "value",
+          "status",
+          "created_at",
+          "expires_at"
         ]
       }
     }

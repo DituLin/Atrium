@@ -32,7 +32,7 @@ func TestPhotoReadIndexesUpgradeAndVisibility(t *testing.T) {
 	require.NoError(t, err)
 	n, err := db.Migrate(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, n, "v5 must apply all later migrations through IoT observations")
+	require.Equal(t, 14, n, "v5 must apply all later migrations through IoT actions")
 	after, err := db.Photos().Get(ctx, photo.ID)
 	require.NoError(t, err)
 	require.Equal(t, before, after)

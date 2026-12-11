@@ -55,6 +55,11 @@ func (c Config) validate() error {
 	}
 	return nil
 }
+
+// Connect creates a TLS client for Core using the same private credential
+// checks as the MCP adapter. The caller is responsible for its destination policy.
+func (c Config) Connect() (*http.Client, string, error) { return c.client() }
+
 func (c Config) client() (*http.Client, string, error) {
 	if e := c.validate(); e != nil {
 		return nil, "", e

@@ -24,6 +24,9 @@ func integrationReply[T any](a *API, w http.ResponseWriter, data T) {
 }
 
 func (a *API) integrationRoutes() {
+	a.mux.HandleFunc("GET "+APIPrefix+"/integrations/members", a.requireIntegration("", a.assistantMembers))
+	a.mux.HandleFunc("GET "+APIPrefix+"/integrations/assistant-archives/search", a.requireIntegration("archive.member.search", func(w http.ResponseWriter, r *http.Request) { a.assistantArchive(w, r, false) }))
+	a.mux.HandleFunc("GET "+APIPrefix+"/integrations/assistant-archives/documents/{id}/evidence", a.requireIntegration("archive.member.evidence", func(w http.ResponseWriter, r *http.Request) { a.assistantArchive(w, r, true) }))
 	for _, route := range []struct {
 		path, permission string
 		handler          http.HandlerFunc
@@ -31,6 +34,13 @@ func (a *API) integrationRoutes() {
 		{"GET /family/members", "family.read", a.integrationFamilyMembers},
 		{"GET /family/records", "family.read", a.integrationFamilyRecords},
 		{"POST /family/records", "family.write", a.integrationFamilyRecord},
+		{"GET /readings", "iot.read", a.integrationReadings},
+		{"GET /readings/{id}", "iot.read", a.integrationReading},
+		{"GET /feedings", "feedings.read", a.integrationFeedings},
+		{"GET /feedings/summary", "feedings.read", a.integrationFeedingSummary},
+		{"GET /actions", "iot.control", a.integrationActions},
+		{"POST /actions/{id}", "iot.control", a.integrationActionRun},
+		{"GET /actions/operations/{id}", "iot.control", a.integrationActionStatus},
 		{"GET /home", "home.read", a.integrationHome},
 		{"GET /nas/status", "nas.read", a.integrationNAS},
 		{"GET /photos", "photos.read", a.integrationPhotos},
@@ -58,7 +68,7 @@ func (a *API) requireIntegrationTimeout(permission string, timeout time.Duration
 			w, r, done = beginIntegrationTrace(w, r, p.ID, permission)
 			defer done()
 		}
-		if p == nil || !p.Policy.Allows(permission) {
+		if p == nil || (permission != "" && !p.Policy.Allows(permission)) {
 			WriteError(w, r, domain.Errorf(domain.CodeForbidden, "integration permission denied"))
 			return
 		}

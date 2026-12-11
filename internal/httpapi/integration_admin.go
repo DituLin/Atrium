@@ -20,6 +20,8 @@ type integrationCredentialResponse struct {
 }
 
 func (a *API) adminIntegrationRoutes() {
+	a.mux.HandleFunc("GET "+APIPrefix+"/admin/iot/actions/operations/{id}", a.requireScope(auth.ScopeAdmin, a.adminGetIoTAction))
+	a.mux.HandleFunc("POST "+APIPrefix+"/admin/iot/actions/operations/{id}/approve", a.requireScope(auth.ScopeAdmin, a.adminApproveIoTAction))
 	prefix := APIPrefix + "/admin/integrations"
 	a.mux.HandleFunc("GET "+APIPrefix+"/admin/household", a.requireScope(auth.ScopeAdmin, a.adminHousehold))
 	a.mux.HandleFunc("POST "+prefix+"/{id}/grant-archives", a.requireScope(auth.ScopeAdmin, a.adminIntegrationGrantArchives))

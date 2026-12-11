@@ -128,26 +128,39 @@ iot:
         room_id: living_room
         room_name: "客厅 / Living room"
         capabilities:
-          - {id: power, kind: power, entity_id: humidifier.example}
-          - {id: humidity, name: "当前湿度 / Current humidity", kind: humidity, entity_id: humidifier.example, attribute: current_humidity, unit: "%"}
+          - {id: power, kind: power, entity_id: humidifier.example, reading: {metric: power}}
+          - {id: humidity, name: "当前湿度 / Current humidity", kind: humidity, entity_id: humidifier.example, attribute: current_humidity, unit: "%", reading: {metric: relative_humidity}}
+          - {id: target_humidity, kind: humidity, entity_id: humidifier.example, attribute: humidity, unit: "%", reading: {metric: target_humidity}}
           - id: operating_state
             kind: operating_state
             entity_id: humidifier.example
             attribute: action
             values: {off: off, idle: idle, humidifying: active}
-          - {id: filter_life, kind: filter_life, entity_id: sensor.example_filter_life}
+            reading: {metric: operating_state}
+          - {id: filter_life, kind: filter_life, entity_id: sensor.example_filter_life, reading: {metric: filter_life}}
       - id: living_room_climate
         name: "示例温湿度计 / Example thermohygrometer"
         room_id: living_room
         room_name: "客厅 / Living room"
         capabilities:
-          - {id: temperature, kind: temperature, entity_id: sensor.example_temperature}
-          - {id: humidity, kind: humidity, entity_id: sensor.example_humidity}
-          - {id: battery, kind: battery, entity_id: sensor.example_battery}
+          - {id: temperature, kind: temperature, entity_id: sensor.example_temperature, reading: {metric: air_temperature, room_default: true}}
+          - {id: humidity, kind: humidity, entity_id: sensor.example_humidity, reading: {metric: relative_humidity, room_default: true}}
+          - {id: battery, kind: battery, entity_id: sensor.example_battery, reading: {metric: battery}}
       - id: aquarium
         name: "示例鱼缸 / Example aquarium"
         room_id: living_room
         room_name: "客厅 / Living room"
         capabilities:
-          - {id: temperature, kind: temperature, entity_id: sensor.example_water_temperature}
-          - {id: power, kind: power, entity_id: switch.example_aquarium}
+          - {id: temperature, kind: temperature, entity_id: sensor.example_water_temperature, reading: {metric: water_temperature}}
+          - {id: power, kind: power, entity_id: switch.example_aquarium, reading: {metric: power}}
+    # 可选控制使用独立的 HA 写凭据，且每项动作要另授权。
+    # Optional controls use a separate HA credential and per-action grants.
+    # control:
+    #   enabled: true
+    #   token_file: "/path/to/secrets/home-assistant-control-token"
+    #   actions:
+    #     - id: set_example_humidity
+    #       device_id: living_room_humidifier
+    #       capability_id: target_humidity
+    #       kind: target_humidity
+    #       approval_required: true

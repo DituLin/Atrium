@@ -158,6 +158,10 @@ func searchBundleIn(ctx context.Context, tx *sql.Tx, h, x string) (ArchivePublic
 	return b, e
 }
 func (r *ArchiveTasks) searchProjectionIn(ctx context.Context, tx *sql.Tx, h, id string, public bool) (searchProjection, error) {
+	return r.searchProjectionWithSubjectIn(ctx, tx, h, id, public, "")
+}
+
+func (r *ArchiveTasks) searchProjectionWithSubjectIn(ctx context.Context, tx *sql.Tx, h, id string, public bool, memberEntity string) (searchProjection, error) {
 	var p searchProjection
 	var rev int64
 	var pub sql.NullString
@@ -269,15 +273,41 @@ func (r *ArchiveTasks) searchProjectionIn(ctx context.Context, tx *sql.Tx, h, id
 	bundles := map[string]ArchivePublicationBundle{x: b}
 	text := []string{}
 	seenFields := map[string]bool{}
+	canonicalOwners := map[string]string{}
 	for _, o := range observations {
 		var body struct {
-			Field          archive.PublicationField
-			Entities       []string
-			AssertedValue  string
-			ValueAssertion *ArchiveAssertionProvenance
+			Field              archive.PublicationField
+			Entities           []string
+			AssertedValue      string
+			ValueAssertion     *ArchiveAssertionProvenance
+			OwnershipAssertion *ArchiveAssertionProvenance
 		}
 		if e = json.Unmarshal(o.Body, &body); e != nil {
 			return p, e
+		}
+		if memberEntity != "" {
+			if !memberArchiveObservationLocal(o, id, body.Entities, body.ValueAssertion, body.OwnershipAssertion) {
+				p.Item.Truncated = true
+				continue
+			}
+			historicalOwner := body.Entities[0]
+			canonical, ok := canonicalOwners[historicalOwner]
+			if !ok {
+				if len(canonicalOwners) >= 4096 {
+					return p, domain.ErrConflict
+				}
+				canonical, e = archiveCanonicalIn(ctx, tx, h, historicalOwner)
+				if e != nil {
+					return p, e
+				}
+				canonicalOwners[historicalOwner] = canonical
+			}
+			if canonical != memberEntity {
+				p.Item.Truncated = true
+				continue
+			}
+			// Rewrite only this read projection. Immutable provenance retains its ID.
+			body.Entities = []string{canonical}
 		}
 		f := body.Field
 		seenFields[o.ExtractionID+":"+f.Ref] = true
@@ -329,6 +359,9 @@ func (r *ArchiveTasks) searchProjectionIn(ctx context.Context, tx *sql.Tx, h, id
 			text = append(text, f.Name, quote, searchBound(body.AssertedValue, 256))
 		}
 		p.Item.EntityIDs = append(p.Item.EntityIDs, body.Entities...)
+		if memberEntity != "" && !analysisEventDateField(f.Name) {
+			continue
+		}
 		for _, n := range f.Normalizations {
 			if n.Kind != "date" && n.Kind != "date_partial" {
 				continue
@@ -347,95 +380,101 @@ func (r *ArchiveTasks) searchProjectionIn(ctx context.Context, tx *sql.Tx, h, id
 		}
 	}
 
-	// Unresolved fields are searchable source evidence, never confirmed facts or
-	// entity/date filters. Only the active publication's own candidate is used.
 	candidate, e := archive.CompilePublication(h, id, b.Parsed, b.Plan, b.Understanding)
 	if e != nil {
 		return p, e
 	}
-	private := []archive.PhysicalAnchor{}
-	if public {
-		private, e = archivePrivateAnchorsIn(ctx, tx, h, id)
-		if e != nil {
-			return p, e
+	if memberEntity == "" {
+		// Unresolved fields are searchable source evidence, never confirmed facts or
+		// entity/date filters. Only the active publication's own candidate is used.
+		private := []archive.PhysicalAnchor{}
+		if public {
+			private, e = archivePrivateAnchorsIn(ctx, tx, h, id)
+			if e != nil {
+				return p, e
+			}
 		}
-	}
-	for _, event := range candidate.Events {
-		for _, field := range event.Fields {
-			if seenFields[x+":"+field.Ref] || field.Name == "national_id" || field.Name == "passport" || field.Name == "birth_certificate" || field.Name == "identity_issuer" {
-				continue
-			}
-			hidden := false
-			for _, secret := range private {
-				for _, anchor := range field.VisibilityAnchors {
-					hidden = hidden || !archiveAnchorsDisjoint(secret, anchor)
-				}
-			}
-			if hidden || !safeText(field.Raw) || !safeText(field.Name) {
-				continue
-			}
-			for _, ev := range field.Evidence {
-				if blockedEvidence(ev) || !safeText(ev.Quote) {
+		for _, event := range candidate.Events {
+			for _, field := range event.Fields {
+				if seenFields[x+":"+field.Ref] || field.Name == "national_id" || field.Name == "passport" || field.Name == "birth_certificate" || field.Name == "identity_issuer" {
 					continue
 				}
-				var loc archive.Locator
-				for _, seg := range b.Parsed.Segments {
-					if seg.ID == ev.ParentSegmentID {
-						loc = seg.Locator
-						break
+				hidden := false
+				for _, secret := range private {
+					for _, anchor := range field.VisibilityAnchors {
+						hidden = hidden || !archiveAnchorsDisjoint(secret, anchor)
 					}
 				}
-				if len(p.Item.Evidence) >= 64 {
-					p.Item.Truncated = true
-					break
+				if hidden || !safeText(field.Raw) || !safeText(field.Name) {
+					continue
 				}
-				quote := searchBound(ev.Quote, 256)
-				p.Item.Evidence = append(p.Item.Evidence, archive.SearchEvidence{DocumentID: id, PublicationID: pub.String, PublicationRevision: pubrev, SourceExtractionID: x, SegmentID: ev.ParentSegmentID, ComponentID: ev.ComponentID, ComponentKind: ev.ComponentKind, AlternativeID: ev.AlternativeID, Locator: loc, Start: ev.Start, End: ev.Start + utf8.RuneCountInString(quote), Excerpt: quote, Confirmed: false})
-				text = append(text, field.Name, quote)
+				for _, ev := range field.Evidence {
+					if blockedEvidence(ev) || !safeText(ev.Quote) {
+						continue
+					}
+					var loc archive.Locator
+					for _, seg := range b.Parsed.Segments {
+						if seg.ID == ev.ParentSegmentID {
+							loc = seg.Locator
+							break
+						}
+					}
+					if len(p.Item.Evidence) >= 64 {
+						p.Item.Truncated = true
+						break
+					}
+					quote := searchBound(ev.Quote, 256)
+					p.Item.Evidence = append(p.Item.Evidence, archive.SearchEvidence{DocumentID: id, PublicationID: pub.String, PublicationRevision: pubrev, SourceExtractionID: x, SegmentID: ev.ParentSegmentID, ComponentID: ev.ComponentID, ComponentKind: ev.ComponentKind, AlternativeID: ev.AlternativeID, Locator: loc, Start: ev.Start, End: ev.Start + utf8.RuneCountInString(quote), Excerpt: quote, Confirmed: false})
+					text = append(text, field.Name, quote)
+				}
 			}
 		}
-	}
 
-	// Only a validated, publication-bound understanding plan can expose original
-	// text. Views intersecting known protected identity ranges or private source
-	// regions are excluded; arbitrary parsed text is never a fallback index.
-	for _, chunk := range b.Plan.Chunks {
-		for _, v := range chunk.Owned {
-			if v.Text == "" {
-				continue
-			}
-			if !safeText(v.Text) {
-				p.Item.Truncated = true
-				continue
-			}
-			ce := archive.CanonicalEvidence{ParentSegmentID: v.ParentSegmentID, ComponentKind: v.ComponentKind, Start: v.Start, End: v.End}
-			if blockedEvidence(ce) {
-				p.Item.Truncated = true
-				continue
-			}
-			anchor := archive.PhysicalAnchor{Locator: v.Structure.Locator, Component: v.ComponentKind, Start: v.Start, End: v.End}
-			hidden := false
-			for _, secret := range private {
-				hidden = hidden || !archiveAnchorsDisjoint(secret, anchor)
-			}
-			if hidden {
-				continue
-			}
-			runes := []rune(v.Text)
-			for start := 0; start < len(runes); start += 256 {
-				if len(p.Item.Evidence) >= 64 {
+		// Only a validated, publication-bound understanding plan can expose original
+		// text. Views intersecting known protected identity ranges or private source
+		// regions are excluded; arbitrary parsed text is never a fallback index.
+		for _, chunk := range b.Plan.Chunks {
+			for _, v := range chunk.Owned {
+				if v.Text == "" {
+					continue
+				}
+				if !safeText(v.Text) {
 					p.Item.Truncated = true
-					break
+					continue
 				}
-				end := start + 512
-				if end > len(runes) {
-					end = len(runes)
+				ce := archive.CanonicalEvidence{ParentSegmentID: v.ParentSegmentID, ComponentKind: v.ComponentKind, Start: v.Start, End: v.End}
+				if blockedEvidence(ce) {
+					p.Item.Truncated = true
+					continue
 				}
-				quote := string(runes[start:end])
-				text = append(text, quote)
-				p.Item.Evidence = append(p.Item.Evidence, archive.SearchEvidence{DocumentID: id, PublicationID: pub.String, PublicationRevision: pubrev, SourceExtractionID: x, SourceKind: "original", SegmentID: v.ParentSegmentID, ComponentID: v.ComponentID, ComponentKind: v.ComponentKind, AlternativeID: v.AlternativeID, Locator: v.Structure.Locator, Start: v.Start + start, End: v.Start + end, Excerpt: quote, Confirmed: false})
+				anchor := archive.PhysicalAnchor{Locator: v.Structure.Locator, Component: v.ComponentKind, Start: v.Start, End: v.End}
+				hidden := false
+				for _, secret := range private {
+					hidden = hidden || !archiveAnchorsDisjoint(secret, anchor)
+				}
+				if hidden {
+					continue
+				}
+				runes := []rune(v.Text)
+				for start := 0; start < len(runes); start += 256 {
+					if len(p.Item.Evidence) >= 64 {
+						p.Item.Truncated = true
+						break
+					}
+					end := start + 512
+					if end > len(runes) {
+						end = len(runes)
+					}
+					quote := string(runes[start:end])
+					text = append(text, quote)
+					p.Item.Evidence = append(p.Item.Evidence, archive.SearchEvidence{DocumentID: id, PublicationID: pub.String, PublicationRevision: pubrev, SourceExtractionID: x, SourceKind: "original", SegmentID: v.ParentSegmentID, ComponentID: v.ComponentID, ComponentKind: v.ComponentKind, AlternativeID: v.AlternativeID, Locator: v.Structure.Locator, Start: v.Start + start, End: v.Start + end, Excerpt: quote, Confirmed: false})
+				}
 			}
 		}
+	} else {
+		// The ordinary projection includes unresolved text and full views.
+		// The member view is restricted to individually attributed excerpts.
+		p.Item.Truncated = true
 	}
 	p.Item.EntityIDs = searchUnique(p.Item.EntityIDs)
 	sort.Strings(p.Item.Dates)
@@ -459,27 +498,29 @@ func (r *ArchiveTasks) searchProjectionIn(ctx context.Context, tx *sql.Tx, h, id
 			}
 		}
 	}
-	attrs, complete, e := searchAttributesIn(ctx, tx, h, public, p.Item.EntityIDs)
-	if e != nil {
-		return p, e
-	}
-	if !complete {
-		p.Item.Truncated = true
-	}
-	for _, a := range attrs {
-		if a.Conflict {
-			continue
-		}
-		if a.Kind != "name" && a.Kind != "display_alias" {
-			continue
-		}
-		canonical, e := archiveCanonicalIn(ctx, tx, h, a.EntityID)
+	if memberEntity == "" {
+		attrs, complete, e := searchAttributesIn(ctx, tx, h, public, p.Item.EntityIDs)
 		if e != nil {
 			return p, e
 		}
-		for _, entity := range p.Item.EntityIDs {
-			if canonical == entity && safeText(a.Value) {
-				text = append(text, a.Value)
+		if !complete {
+			p.Item.Truncated = true
+		}
+		for _, a := range attrs {
+			if a.Conflict {
+				continue
+			}
+			if a.Kind != "name" && a.Kind != "display_alias" {
+				continue
+			}
+			canonical, e := archiveCanonicalIn(ctx, tx, h, a.EntityID)
+			if e != nil {
+				return p, e
+			}
+			for _, entity := range p.Item.EntityIDs {
+				if canonical == entity && safeText(a.Value) {
+					text = append(text, a.Value)
+				}
 			}
 		}
 	}
@@ -561,8 +602,9 @@ func readSearchCursor(raw string, want searchCursor, key []byte) (searchCursor, 
 }
 
 type archiveSearchActor struct {
-	Integration          domain.IntegrationActor
-	ScreenID, ScreenHash string
+	Integration                domain.IntegrationActor
+	ScreenID, ScreenHash       string
+	MemberID, MemberPermission string
 }
 
 // SearchArchives returns a bounded document page authorized for an integration actor.
@@ -594,11 +636,22 @@ func (r *ArchiveTasks) authorizeSearchIn(ctx context.Context, tx *sql.Tx, a arch
 	if e != nil {
 		return "", e
 	}
-	p, e := r.authorizeArchiveClient(ctx, tx, a.Integration, h, "archive.read", now)
+	permission := "archive.read"
+	if a.MemberID != "" {
+		permission = a.MemberPermission
+	}
+	p, e := r.authorizeArchiveClient(ctx, tx, a.Integration, h, permission, now)
 	if e != nil {
 		return "", e
 	}
-	return fmt.Sprintf("integration:%s:%s:%d", a.Integration.PrincipalID, a.Integration.CredentialID, p.PolicyVersion), nil
+	if a.MemberID != "" && !p.Policy.AllowsMember(a.MemberID) {
+		return "", domain.ErrNotFound
+	}
+	identity := fmt.Sprintf("integration:%s:%s:%d", a.Integration.PrincipalID, a.Integration.CredentialID, p.PolicyVersion)
+	if a.MemberID != "" {
+		identity += ":" + a.MemberPermission + ":" + a.MemberID
+	}
+	return identity, nil
 }
 func (r *ArchiveTasks) searchArchives(ctx context.Context, a archiveSearchActor, h string, public bool, f archive.SearchFilter, key []byte, document string) (archive.SearchPage, error) {
 	page := archive.SearchPage{Items: []archive.SearchItem{}, Coverage: archive.SearchCoverage{Complete: true}, IndexStatus: "ready"}
@@ -615,6 +668,17 @@ func (r *ArchiveTasks) searchArchives(ctx context.Context, a archiveSearchActor,
 		identity, e := r.authorizeSearchIn(ctx, tx, a, h)
 		if e != nil {
 			return e
+		}
+		var memberEntity string
+		if a.MemberID != "" {
+			memberEntity, e = memberArchiveEntity(ctx, tx, h, a.MemberID)
+			if errors.Is(e, domain.ErrNotFound) {
+				page.Coverage = archive.SearchCoverage{Complete: false, Reason: "member_archive_identity_unlinked"}
+				return nil
+			}
+			if e != nil {
+				return e
+			}
 		}
 		var epoch, generation, indexVersion int64
 		if e = tx.QueryRowContext(ctx, `SELECT epoch,generation,index_revision FROM archive_search_state WHERE household_id=?`, h).Scan(&epoch, &generation, &indexVersion); e != nil {
@@ -705,6 +769,10 @@ SELECT 'legacy:'||p.root_record_id,1,f.payload_json,'',1,p.entity_id,f.id,coales
 				page.NextCursor = signSearchCursor(c, key)
 				break
 			}
+			if memberEntity != "" && legacyRecord != "" && !archiveOnlySubject(item, memberEntity) {
+				last, lastTime = id, sortTime
+				continue
+			}
 			if item.MetadataOnly || item.Truncated || item.ReviewRequired || item.ParseStatus != "parsed" || item.Ownership == "waiting" {
 				page.Coverage = archive.SearchCoverage{Complete: false, Reason: "partial_or_pending"}
 			}
@@ -712,6 +780,39 @@ SELECT 'legacy:'||p.root_record_id,1,f.payload_json,'',1,p.entity_id,f.id,coales
 				last = id
 				lastTime = sortTime
 				continue
+			}
+			if memberEntity != "" {
+				if legacyRecord == "" {
+					allowed, err := archiveDocumentSubjectIn(ctx, tx, h, id, memberEntity)
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						last, lastTime = id, sortTime
+						continue
+					}
+					current, err := r.searchProjectionWithSubjectIn(ctx, tx, h, id, public, memberEntity)
+					if err != nil {
+						return err
+					}
+					if !archiveOnlySubject(current.Item, memberEntity) || !searchMatches(current.Item, current.Text, f) {
+						last, lastTime = id, sortTime
+						continue
+					}
+					item = current.Item
+				} else {
+					// Do not use labels sourced from other archives to match a legacy query.
+					var sourceText string
+					item, sourceText, e = legacySearchItem(id, memberEntity, legacyRecord, body)
+					if e != nil {
+						return e
+					}
+					if !searchMatches(item, sourceText, f) {
+						last, lastTime = id, sortTime
+						continue
+					}
+				}
+				item.Evidence = nil
 			}
 			if f.Query != "" {
 				sort.SliceStable(item.Evidence, func(i, j int) bool {
@@ -866,16 +967,34 @@ func (r *ArchiveTasks) archiveEvidence(ctx context.Context, a archiveSearchActor
 				return domain.ErrConflict
 			}
 		}
-		var p searchProjection
-		if legacy != nil {
-			p = *legacy
-		} else {
-			p, e = r.searchProjectionIn(ctx, tx, h, id, public)
+		var entity string
+		if a.MemberID != "" {
+			entity, e = memberArchiveEntity(ctx, tx, h, a.MemberID)
 			if e != nil {
 				return e
 			}
 		}
-
+		var p searchProjection
+		if legacy != nil {
+			p = *legacy
+		} else {
+			if entity != "" {
+				allowed, err := archiveDocumentSubjectIn(ctx, tx, h, id, entity)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					return domain.ErrNotFound
+				}
+			}
+			p, e = r.searchProjectionWithSubjectIn(ctx, tx, h, id, public, entity)
+			if e != nil {
+				return e
+			}
+		}
+		if entity != "" && !archiveOnlySubject(p.Item, entity) {
+			return domain.ErrNotFound
+		}
 		all := p.Item.Evidence
 		if offset > len(all) {
 			return domain.ErrConflict
@@ -1063,6 +1182,7 @@ func legacySearchItem(id, entity, record, raw string) (archive.SearchItem, strin
 		item.Domain = "other"
 	}
 	item.DocumentType = in.Category
+	item.Title = searchBound(in.Title, 160)
 	item.Ownership = "confirmed"
 	item.ParseStatus = "parsed"
 	item.MetadataOnly = false

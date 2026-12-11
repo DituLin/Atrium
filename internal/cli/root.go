@@ -44,6 +44,7 @@ func NewRoot() *cobra.Command {
 		newFamilyCmd(),
 		newAdminCmd(),
 	)
+	root.AddCommand(newAssistantCommands()...)
 	return root
 }
 

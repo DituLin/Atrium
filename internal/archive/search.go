@@ -101,6 +101,7 @@ type SearchItem struct {
 	DocumentRevision int64              `json:"document_revision"`
 	Domain           string             `json:"domain"`
 	DocumentType     string             `json:"document_type"`
+	Title            string             `json:"title,omitempty"`
 	Ownership        string             `json:"ownership"`
 	ParseStatus      string             `json:"parse_status"`
 	EntityIDs        []string           `json:"entity_ids"`

@@ -47,6 +47,42 @@ security:
   - adminBearer: []
 
 paths:
+  /api/v1/integrations/readings:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1readings"
+
+  /api/v1/integrations/readings/{id}:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1readings~1{id}"
+
+  /api/v1/integrations/members:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1members"
+
+  /api/v1/integrations/feedings:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1feedings"
+
+  /api/v1/integrations/feedings/summary:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1feedings~1summary"
+
+  /api/v1/integrations/assistant-archives/search:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1assistant-archives~1search"
+
+  /api/v1/integrations/assistant-archives/documents/{id}/evidence:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1assistant-archives~1documents~1{id}~1evidence"
+
+  /api/v1/integrations/actions:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1actions"
+
+  /api/v1/integrations/actions/{id}:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1actions~1{id}"
+
+  /api/v1/integrations/actions/operations/{id}:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1actions~1operations~1{id}"
+
+  /api/v1/admin/iot/actions/operations/{id}:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1admin~1iot~1actions~1operations~1{id}"
+
+  /api/v1/admin/iot/actions/operations/{id}/approve:
+    $ref: "./integrations.openapi.json#/paths/~1api~1v1~1admin~1iot~1actions~1operations~1{id}~1approve"
+
   /api/v1/integrations/home:
     $ref: "./integrations.openapi.json#/paths/~1api~1v1~1integrations~1home"
 
