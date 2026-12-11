@@ -15,3 +15,9 @@
 Mac mini 上的独立 MCP 适配器只提供合成鱼缸水温。环回测试返回 `31.927 °C`，请求 `req_231d8fa86f4d5eb4` 与隔离 Core 日志中的 `integration.request`、`iot.read` 和 HTTP 200 匹配。
 
 另一次测试建立了临时 HTTPS 隧道。公网认证复验在发送测试凭据前被自动审批拦截，认证读数计数前后均为 6，来自该实例的自测。隧道和合成 Core 已关闭，适配器的临时凭据已移除。Muse 配置和手机新旁聊调用尚未验证。复现见 [合成验证程序](../../../../scripts/fixtures/muse-readings/README.md)。
+
+## Muse 局域网 REST 探测
+
+在 Mac mini 的局域网地址上启动临时 HTTP 服务，提供 OpenAPI 描述和一项合成鱼缸水温查询。服务通过独立只读身份调用隔离 Core。Mac mini 自测返回 `31.927 °C`，回执匹配 Core 中的 `iot.read` 和 HTTP 200。
+
+Muse 15.1 报告其出口代理无法直连私有地址，错误为 `curl (52) Empty reply from server`。隔离 Core 的认证读取计数保持为 7，全部来自自测。本轮仅验证了普通 Custom Connector 的局域网 HTTP 路径。手机新旁聊与私有 HTTPS 路径未测。临时服务已关闭，没有启用公网入口或加入 Tailscale，也没有开放真实家庭数据或设备控制。

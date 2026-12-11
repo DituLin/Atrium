@@ -15,3 +15,9 @@ See the [CLI guide](../../assistant-cli.en.md) for the fixture, permissions and 
 The isolated MCP adapter on the Mac mini provides one synthetic aquarium temperature tool. The loopback test returned `31.927 °C`. Request `req_231d8fa86f4d5eb4` matched an `integration.request` with `iot.read` and HTTP 200 in the isolated Core log.
 
 A separate trial established a temporary HTTPS tunnel. Automated approval blocked the public authentication check before it sent the test credential. The instance recorded six authenticated reading requests both before and after the attempt, all from its self-test. The tunnel and synthetic Core were stopped and the adapter's temporary credentials were removed. Muse setup and a fresh phone side chat remain unverified. See the [synthetic verification fixture](../../../../scripts/fixtures/muse-readings/README.md) to reproduce.
+
+## Muse LAN REST probe
+
+A temporary HTTP service on the Mac mini's LAN address exposed an OpenAPI description and one synthetic aquarium temperature query. The service queried an isolated Core with a separate read-only identity. The Mac mini self-test returned `31.927 °C`, and its receipt matched an `iot.read` entry with HTTP 200 in the Core log.
+
+Muse 15.1 reported that its egress proxy could not reach the private address directly and returned `curl (52) Empty reply from server`. The isolated Core's authenticated reading count remained at seven, all from self-tests. This trial covered the ordinary Custom Connector over LAN HTTP. A fresh phone side chat and private HTTPS were untested. The temporary services were stopped. The trial enabled no public endpoint, Tailscale membership, real household data access, or device controls.
