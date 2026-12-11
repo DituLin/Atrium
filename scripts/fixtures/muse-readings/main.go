@@ -53,14 +53,19 @@ func main() {
 	binary := flag.String("atrium", "", "absolute path to the built atrium CLI")
 	hold := flag.Duration("hold", 0, "keep isolated servers available after self-test (0..1h)")
 	allSurfaces := flag.Bool("all-surfaces", false, "also verify synthetic members, feedings, archives and approval-gated actions with a separate profile")
+	connector := flag.Bool("connector", false, "serve a temporary authenticated MCP tool for one synthetic aquarium reading")
 	flag.Parse()
 	if !filepath.IsAbs(*binary) || *hold < 0 || *hold > time.Hour {
 		fmt.Fprintln(os.Stderr, "absolute --atrium and --hold within 0..1h required")
 		os.Exit(2)
 	}
+	if *connector && (*hold <= 0 || *allSurfaces) {
+		fmt.Fprintln(os.Stderr, "--connector requires a positive --hold and is incompatible with --all-surfaces")
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *binary, *hold, *allSurfaces); err != nil {
+	if err := run(ctx, *binary, *hold, *allSurfaces, *connector); err != nil {
 		fmt.Fprintln(os.Stderr, "synthetic readings fixture failed:", err)
 		os.Exit(1)
 	}
@@ -191,7 +196,7 @@ func (f *fixture) handleHA(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-func run(ctx context.Context, binary string, hold time.Duration, allSurfaces bool) (err error) {
+func run(ctx context.Context, binary string, hold time.Duration, allSurfaces, connector bool) (err error) {
 	root, err := os.MkdirTemp("", "atrium-muse-readings-")
 	if err != nil {
 		return err
@@ -349,8 +354,22 @@ func run(ctx context.Context, binary string, hold time.Duration, allSurfaces boo
 		return err
 	}
 	traceCount := traceBaseline
+	var connectorState *connectorReceipt
+	stopConnector := func() {}
+	if connector {
+		info, stop, e := f.startConnector(ctx, hold, profile)
+		if e != nil {
+			return e
+		}
+		defer stop()
+		connectorState, stopConnector = &info, stop
+	}
 	receipt := func(state string) map[string]any {
-		return map[string]any{"schema": 1, "state": state, "synthetic_only": true, "profile": f.profile, "core_url": origin, "root": root, "expected_temperature": eventTemperature, "initial_temperature": initialTemperature, "provider_connections": f.connections.Load(), "provider_events_sent": f.events.Load(), "cli_commands": f.commands.Load(), "permissions": []string{"iot.read"}, "control_enabled": allSurfaces, "all_surfaces_passed": f.fullPassed, "synthetic_control_calls": f.serviceCalls.Load(), "models_configured": false, "held_seconds": hold.Seconds(), "pid": process.Process.Pid, "authenticated_read_trace_count": traceCount, "self_test_trace_baseline": traceBaseline}
+		out := map[string]any{"schema": 1, "state": state, "synthetic_only": true, "profile": f.profile, "core_url": origin, "root": root, "expected_temperature": eventTemperature, "initial_temperature": initialTemperature, "provider_connections": f.connections.Load(), "provider_events_sent": f.events.Load(), "cli_commands": f.commands.Load(), "permissions": []string{"iot.read"}, "control_enabled": allSurfaces, "all_surfaces_passed": f.fullPassed, "synthetic_control_calls": f.serviceCalls.Load(), "models_configured": false, "held_seconds": hold.Seconds(), "pid": process.Process.Pid, "authenticated_read_trace_count": traceCount, "self_test_trace_baseline": traceBaseline}
+		if state == "ready" && connectorState != nil {
+			out["connector"] = connectorState
+		}
+		return out
 	}
 	writeReceipt := func(state string) error {
 		b, e := json.MarshalIndent(receipt(state), "", "  ")
@@ -374,6 +393,7 @@ func run(ctx context.Context, binary string, hold time.Duration, allSurfaces boo
 		case <-timer.C:
 		}
 	}
+	stopConnector()
 	traceCount, err = authenticatedReadCount(dataDir)
 	if err != nil {
 		return err

@@ -9,3 +9,9 @@
 已登录的 Muse 15.1 在测试旁聊收到 CLI 帮助与合成水温两次请求。第二次回复称 Mac 电脑操作会跳过 Terminal。合成 Core 的认证读取计数在测试前后均为 6，来自测试程序自身。桌面未成功调用，手机新对话和锁屏未验证。生产 Core 未切换。
 
 合成复现方式、权限与使用卡见 [CLI 指南](../../assistant-cli.md)。
+
+## Muse Custom Connector 测试
+
+Mac mini 上的独立 MCP 适配器只提供合成鱼缸水温。环回测试返回 `31.927 °C`，请求 `req_231d8fa86f4d5eb4` 与隔离 Core 日志中的 `integration.request`、`iot.read` 和 HTTP 200 匹配。
+
+另一次测试建立了临时 HTTPS 隧道。公网认证复验在发送测试凭据前被自动审批拦截，认证读数计数前后均为 6，来自该实例的自测。隧道和合成 Core 已关闭，适配器的临时凭据已移除。Muse 配置和手机新旁聊调用尚未验证。复现见 [合成验证程序](../../../../scripts/fixtures/muse-readings/README.md)。
